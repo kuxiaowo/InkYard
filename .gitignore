@@ -1,0 +1,22 @@
+# Local environments and Python caches
+__pycache__/
+*.py[cod]
+.venv/
+.conda/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+
+# Uploaded documents, generated files and activity logs
+/spool/
+/logs/
+*.log
+*.zip
+.native_probe_ok
+/static/images/signature.png
+
+# OS metadata
+.DS_Store
+__MACOSX/
+Thumbs.db
