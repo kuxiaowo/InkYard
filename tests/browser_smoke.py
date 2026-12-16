@@ -9,6 +9,8 @@ import zipfile
 
 import pymupdf
 from playwright.sync_api import sync_playwright, expect
+from werkzeug.exceptions import NotFound
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 from werkzeug.serving import make_server
 
 from server import app
@@ -29,7 +31,9 @@ class BrowserSmoke(unittest.TestCase):
         ), patch("server.printer_status", return_value={"ip": "192.0.2.1", "ports": {"631": True}}), \
                 patch("server.dispatch_print_job") as printer, sync_playwright() as pw:
             printer.side_effect = [{"success": True}, {"success": False}]
-            server = make_server("127.0.0.1", 0, app, threaded=True)
+            mount = "/print.example.edu"
+            site = DispatcherMiddleware(NotFound(), {mount: app})
+            server = make_server("127.0.0.1", 0, site, threaded=True)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             self.addCleanup(server.server_close)
@@ -41,8 +45,8 @@ class BrowserSmoke(unittest.TestCase):
             page.on("request", lambda r: urls.append(r.url))
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("request", lambda r: posts.append(r.url) if r.method != "GET" else None)
-            url = f"http://127.0.0.1:{server.server_port}"
-            page.goto(url)
+            url = f"http://127.0.0.1:{server.server_port}{mount}"
+            page.goto(url + "/?example=1#section")
             language = page.locator("#language")
             expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
             expect(page.locator("#printerStatusText")).to_have_text("服务器已就绪")
@@ -56,7 +60,7 @@ class BrowserSmoke(unittest.TestCase):
             expect(page.locator("#networkBadge")).to_have_count(0)
             expect(page.locator("#gatewayInfo")).to_be_hidden()
             page.click("#openConnectBtn")
-            expect(page.locator("#connectModalUrl")).to_have_text(url)
+            expect(page.locator("#connectModalUrl")).to_have_text(url + "/")
             self.assertFalse(page.locator("#connectModalUrl").evaluate("el => el.isContentEditable"))
             expect(page.locator("#connectModal input")).to_have_count(0)
             expect(page.locator("#qrCanvasContainer canvas")).to_have_count(1)
@@ -159,6 +163,7 @@ class BrowserSmoke(unittest.TestCase):
                   .filter(e => e.getBoundingClientRect().right > innerWidth+1)
                   .slice(0,8).map(e => e.className)""")
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, overflow)
+            self.assertIn(url + "/api/stats", urls)
             self.assertEqual(len(posts), 2)
             self.assertFalse(errors)
             browser.close()
@@ -302,7 +307,7 @@ class BrowserSmoke(unittest.TestCase):
             page.goto(origin + "/site/?example=1#section")
             expect(page.locator("#printerStatusText")).to_have_text("服务器不可用")
             page.click("#openConnectBtn")
-            expect(page.locator("#connectModalUrl")).to_have_text(origin)
+            expect(page.locator("#connectModalUrl")).to_have_text(origin + "/site/")
             page.click("#closeConnectModalBtn")
             expect(page.locator("#retryGateway")).to_be_visible()
             page.click("#directRoute")
@@ -349,6 +354,6 @@ class BrowserSmoke(unittest.TestCase):
                 self.assertTrue(body.endswith(b"\x03" + pdf))
             self.assertIn("/ipp/print", preflights)
             self.assertEqual([r[2][3] for r in requests], [11, 11, 11, 2, 11, 2, 11, 2])
-            self.assertEqual([u for u in urls if "/api/" in u], [origin + "/api/printer_status"])
+            self.assertEqual([u for u in urls if "/api/" in u], [origin + "/site/api/printer_status"])
             self.assertFalse(errors)
             browser.close()

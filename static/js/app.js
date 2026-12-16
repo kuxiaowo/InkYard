@@ -135,6 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const directPanel = document.getElementById("directPanel");
   const gatewayPanel = document.getElementById("gatewayPanel");
   const gateway = gatewayPanel.dataset.origin;
+  const apiBase = (gateway || ".") + "/api";
   const retryGateway = document.getElementById("retryGateway");
   const ippUri = document.getElementById("ippUri");
   const checkIpp = document.getElementById("checkIpp");
@@ -176,7 +177,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const info = document.getElementById("gatewayInfo");
     info.hidden = true;
     try {
-      const res = await fetch(gateway + "/api/printer_status", {redirect: "error", signal: AbortSignal.timeout(10000)});
+      const res = await fetch(apiBase + "/printer_status", {redirect: "error", signal: AbortSignal.timeout(10000)});
       if (!res.ok) throw Error();
       const data = await res.json();
       if (version !== routeVersion) return;
@@ -909,7 +910,7 @@ document.addEventListener("DOMContentLoaded", () => {
           bind(status, `Sending ${title} to the print gateway…`, `正在将“${title}”发送到打印服务器…`);
           const meta = {...options, job_id: jobId(), job_name: title, nup: task.nup,
             pages: count, saving: 0};
-          const response = await fetch(gateway + "/api/print", {
+          const response = await fetch(apiBase + "/print", {
             method: "POST", redirect: "error", body: blob, headers: {
               "Content-Type": "application/pdf",
               "X-InkYard-Job": encodeURIComponent(JSON.stringify(meta))
@@ -953,7 +954,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 9. Connect Device / QR Code Modal
   // =========================================================================
-  const portalUrl = window.location.origin;
+  const portal = new URL(".", window.location.href);
+  const portalUrl = portal.pathname === "/" ? portal.origin : portal.href;
   connectModalUrl.textContent = portalUrl;
 
   openConnectBtn.addEventListener("click", () => {
@@ -1004,7 +1006,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (openStatsBtn) {
     openStatsBtn.addEventListener("click", async () => {
       try {
-        const res = await fetch("/api/stats");
+        const res = await fetch(apiBase + "/stats");
         const stats = await res.json();
         document.getElementById("statTotalJobs").textContent = stats.total_jobs;
         document.getElementById("statTotalPages").textContent = stats.total_pages;
