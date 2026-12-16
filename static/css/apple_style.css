@@ -1138,17 +1138,14 @@ input:checked + .slider-round:before {
 
 #copyUrlBtn { white-space: nowrap; }
 
-.apple-input-mono {
+.portal-url {
   flex: 1;
   min-width: 0;
-  padding: 7px 10px;
-  font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
+  overflow-wrap: anywhere;
+  font: 600 14px/1.5 SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   color: var(--text-primary);
-  background: var(--bg-card-solid);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .device-tips {
@@ -1294,7 +1291,7 @@ input:checked + .slider-round:before {
     margin-bottom: 4px !important;
   }
 
-  .apple-input-mono {
+  .portal-url {
     border: none !important;
     background: transparent !important;
     font-size: 20px !important;

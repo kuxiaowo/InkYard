@@ -15,7 +15,7 @@ The first preparation requires access to registry.npmjs.org. The installer verif
 | `INKYARD_PRINTER_IP` | Fixed printer IPv4 address configured by the administrator. Leave unset for local processing only. |
 | `INKYARD_PRINT_TOKENS` | Legacy variable for notice publishing only. POST /api/ads requires a matching bearer token. Leave empty to disable publishing. |
 | `INKYARD_PROTOCOL` | One of `auto`, `lpd`, `ipp`, `socket` or `cups`. Auto selects a reachable port before sending. |
-| `INKYARD_PORTAL_URL` | External HTTPS origin used for sharing and QR codes behind a reverse proxy. Defaults to a local network address. |
+| `INKYARD_PORTAL_URL` | Optional URL returned by /api/network_info. The portal display, copy action and QR code always use the browser’s current origin (scheme, host and port). |
 | `PORT` | Port for the built-in development server. Defaults to the first available port starting at 5000. |
 | `INKYARD_NO_BROWSER` | Set to `1` to prevent automatic browser launch on Windows. |
 
