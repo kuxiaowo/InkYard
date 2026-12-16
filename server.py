@@ -199,7 +199,8 @@ def portal_info():
 
 @app.get("/")
 def index():
-    return render_template("index.html", ipp_uri=os.getenv("INKYARD_IPP_URI", ""), **portal_info())
+    return render_template("index.html", ipp_uri=os.getenv("INKYARD_IPP_URI", ""),
+                           portal_url=os.getenv("INKYARD_PORTAL_URL", "").strip())
 
 
 @app.get("/api/network_info")

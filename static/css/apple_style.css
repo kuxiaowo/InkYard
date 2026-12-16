@@ -311,6 +311,20 @@ body {
   margin: 0 auto;
 }
 
+.portal-address {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.portal-address a {
+  margin-left: 5px;
+  color: var(--accent-blue);
+  font-weight: 600;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
 /* 3-Column Layout Grid (Sidebar Gallery, Main Center, Settings Right) */
 .portal-grid {
   display: grid;
@@ -1086,8 +1100,8 @@ input:checked + .slider-round:before {
 }
 
 .qr-canvas-box {
-  min-width: 240px;
-  min-height: 240px;
+  width: 272px;
+  max-width: 100%;
   background: #ffffff !important;
   display: flex;
   align-items: center;
@@ -1103,7 +1117,7 @@ input:checked + .slider-round:before {
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;
-  max-width: 100%;
+  width: 100%;
   height: auto;
 }
 
@@ -1184,129 +1198,162 @@ input:checked + .slider-round:before {
   }
 }
 
-/* Print Poster Layout (@media print) */
-.modal-title-print {
-  display: none;
+.direct-url {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
+#campusUrl {
+  user-select: text;
+  margin-left: 4px;
+  font-family: Consolas, monospace;
+}
+
+@media screen and (max-width: 480px) {
+  #connectModal { padding: 10px; }
+  #connectModal .connect-modal-box { padding: 16px; }
+  .qr-wrapper { padding: 18px; }
+  .connect-url-row { flex-wrap: wrap; }
+  .portal-url { flex-basis: 215px; }
+}
+
+/* A single QR code serves the on-screen dialog and the paper poster. */
+.poster-only { display: none; }
+
 @media print {
-  @page {
-    margin: 1.5cm;
-    size: auto;
-  }
-
+  @page { size: A4 portrait; margin: 14mm 17mm; }
   body {
-    background: #ffffff !important;
-    color: #000000 !important;
+    display: block;
+    min-height: 0;
+    background: white;
   }
-
-  /* Completely suppress all non-poster page components */
-  .apple-nav,
-  .main-content,
-  .toast-notice,
-  #statsModal,
-  #easterEggModal,
-  #adModal,
-  #successModal {
-    display: none !important;
-  }
-
-  .modal-title-screen {
-    display: none !important;
-  }
-
-  .modal-title-print {
-    display: inline-block !important;
-    font-size: 24px !important;
-    font-weight: 800 !important;
-    letter-spacing: -0.02em !important;
-  }
+  body > :not(#connectModal),
+  #connectModal .connect-modal-box > :not(.poster-only, .qr-wrapper, .connect-url-box),
+  #connectModal .connect-url-label,
+  #connectModal .connect-url-row { display: none !important; }
 
   #connectModal {
-    display: flex !important;
-    position: static !important;
-    width: 100% !important;
-    min-height: auto !important;
-    background: transparent !important;
-    padding: 0 !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    box-shadow: none !important;
-    align-items: center;
-    justify-content: center;
+    --paper-ink: #111e34;
+    --paper-blue: #135ad5;
+    display: block;
+    position: static;
+    background: white;
+    backdrop-filter: none;
+    padding: 0;
+    color: var(--paper-ink);
+    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
-
-  .connect-modal-box {
-    box-shadow: none !important;
-    border: 3px solid #000000 !important;
-    border-radius: 20px !important;
-    max-width: 580px !important;
-    width: 100% !important;
-    margin: 0 auto !important;
-    padding: 36px 32px !important;
-    background: #ffffff !important;
-    color: #000000 !important;
-    text-align: center !important;
-    page-break-inside: avoid;
+  #connectModal .connect-modal-box {
+    padding: 0;
+    animation: none;
+    border: 0;
+    max-width: none;
+    margin: auto;
+    border-radius: 0;
+    background: white;
+    box-shadow: none;
     break-inside: avoid;
   }
-
-  .qr-wrapper {
-    background: #ffffff !important;
-    padding: 24px !important;
-    border: 2px solid #000000 !important;
-    border-radius: 12px !important;
-    box-shadow: none !important;
-    margin: 20px auto !important;
-    display: inline-flex !important;
+  .poster-only { display: block; }
+  .poster-masthead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1.5pt solid var(--paper-ink);
+    padding-bottom: 5mm;
+    font-size: 14pt;
+    letter-spacing: .12em;
+    font-weight: 600;
   }
-
-  .qr-canvas-box {
-    background: #ffffff !important;
-    padding: 16px !important;
+  .poster-masthead strong {
+    display: flex;
+    align-items: center;
+    gap: 2.5mm;
+    font: 800 23pt/1.2 "Segoe UI", sans-serif;
+    letter-spacing: -.05em;
   }
-
-  .qr-canvas-box canvas, .qr-canvas-box img {
-    border-radius: 0 !important;
-    image-rendering: pixelated;
+  .poster-masthead .brand-icon { width: 9mm; height: 9mm; }
+  .poster-heading h1 {
+    font-size: 44pt;
+    line-height: 1.25;
+    font-weight: 800;
+    margin: 14mm 0 3mm;
   }
-
-  .qr-canvas-box canvas[style*="none"],
-  .qr-canvas-box img[style*="none"] {
-    display: none !important;
+  .poster-heading b {
+    color: var(--paper-blue);
+    letter-spacing: -.035em;
   }
-
-  .connect-url-box {
-    background: #f5f5f7 !important;
-    border: 1px solid #d2d2d7 !important;
-    border-radius: 10px !important;
-    padding: 12px !important;
-    margin: 16px 0 !important;
-    text-align: center !important;
+  .poster-heading p {
+    color: #425069;
+    font-size: 15pt;
+    letter-spacing: .04em;
   }
-
-  .connect-url-label {
-    font-size: 11px !important;
-    color: #555555 !important;
-    margin-bottom: 4px !important;
+  #connectModal .qr-wrapper {
+    position: relative;
+    width: 120mm;
+    padding: 16mm;
+    border: none;
+    box-shadow: none;
+    margin: 12mm auto 7mm;
   }
-
-  .portal-url {
-    border: none !important;
-    background: transparent !important;
-    font-size: 20px !important;
-    font-weight: 700 !important;
-    text-align: center !important;
-    color: #0071e3 !important;
-    box-shadow: none !important;
+  .qr-wrapper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1.3mm solid var(--paper-blue);
+    border-radius: 6mm;
+    /* Keep the four scan corners outside the QR quiet zone. */
+    clip-path: polygon(
+      0 0, 14% 0, 14% 14%, 86% 14%, 86% 0, 100% 0,
+      100% 14%, 86% 14%, 86% 86%, 100% 86%, 100% 100%,
+      86% 100%, 86% 86%, 14% 86%, 14% 100%, 0 100%,
+      0 86%, 14% 86%, 14% 14%, 0 14%
+    );
   }
-
-  .modal-actions-row,
-  .ad-post-btn,
-  .nav-btn,
-  #copyUrlBtn,
-  .status-pill {
-    display: none !important;
+  #connectModal .qr-canvas-box { width: 100%; padding: 0 !important; }
+  #connectModal .connect-url-box {
+    padding: 0;
+    background: transparent;
+    text-align: center;
+    margin-bottom: 11mm;
+  }
+  #posterDomain {
+    font: 700 31pt/1.25 "Segoe UI", sans-serif;
+    letter-spacing: -.035em;
+    overflow-wrap: anywhere;
+  }
+  .direct-url { font-size: 13pt; color: #425069; margin-top: 3mm; }
+  #campusUrl { margin-left: 1mm; font-size: 13pt; }
+  .poster-steps {
+    display: flex;
+    border-top: 1pt solid #a9b7cb;
+    padding-top: 9mm;
+    justify-content: space-around;
+    font-size: 14pt;
+    font-weight: 600;
+  }
+  .poster-steps > div { flex: 1; position: relative; }
+  .poster-steps > div + div::before {
+    content: "→";
+    position: absolute;
+    left: 0;
+    transform: translateX(-50%);
+    color: #73849d;
+    font: 20pt/1.9 "Segoe UI", sans-serif;
+  }
+  .poster-steps svg {
+    display: block;
+    width: 9mm;
+    margin: 0 auto 2mm;
+    stroke: var(--paper-blue);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
   }
 }
 

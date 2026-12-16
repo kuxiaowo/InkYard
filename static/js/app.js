@@ -954,23 +954,51 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 9. Connect Device / QR Code Modal
   // =========================================================================
-  const portal = new URL(".", window.location.href);
-  const portalUrl = portal.pathname === "/" ? portal.origin : portal.href;
+  const current = new URL(".", window.location.href);
+  const official = document.getElementById("officialPortal");
+  const campus = document.getElementById("campusUrl");
+  const address = url => url.pathname === "/" ? url.origin : url.href;
+  let portal = current;
+  if (official.dataset.url) {
+    try {
+      const configured = new URL(official.dataset.url);
+      if (["http:", "https:"].includes(configured.protocol) && !configured.username && !configured.password) {
+        configured.search = configured.hash = "";
+        portal = configured;
+      }
+    } catch { /* An invalid setting should not prevent local printing. */ }
+  }
+  const portalUrl = address(portal);
+  const domain = portal.host + (portal.pathname === "/" ? "" : portal.pathname);
+  if (portal !== current) {
+    official.href = portalUrl;
+    official.textContent = domain;
+    official.parentElement.hidden = false;
+    if (portal.hostname !== current.hostname && /^\d+(\.\d+){3}$/.test(current.hostname)) {
+      campus.textContent = address(current);
+      campus.parentElement.hidden = false;
+    }
+  }
   connectModalUrl.textContent = portalUrl;
+  document.getElementById("posterDomain").textContent = domain;
 
-  openConnectBtn.addEventListener("click", () => {
-    connectModal.classList.add("active");
+  function renderQR() {
     if (qrCanvasContainer.childElementCount || !window.QRCode) return;
     try {
       new window.QRCode(qrCanvasContainer, {
-        text: portalUrl, width: 240, height: 240,
+        text: portalUrl, width: 600, height: 600,
         colorDark: "#000000", colorLight: "#ffffff",
         correctLevel: window.QRCode.CorrectLevel?.M ?? 0
       });
     } catch (error) {
       console.warn("QR code unavailable", error);
     }
+  }
+  openConnectBtn.addEventListener("click", () => {
+    connectModal.classList.add("active");
+    renderQR();
   });
+  window.addEventListener("beforeprint", renderQR);
 
   if (closeConnectModalBtn) closeConnectModalBtn.addEventListener("click", () => {
     connectModal.classList.remove("active");

@@ -15,7 +15,7 @@ The first preparation requires access to registry.npmjs.org. The installer verif
 | `INKYARD_PRINTER_IP` | Fixed printer IPv4 address configured by the administrator. Leave unset for local processing only. |
 | `INKYARD_PRINT_TOKENS` | Legacy variable for notice publishing only. POST /api/ads requires a matching bearer token. Leave empty to disable publishing. |
 | `INKYARD_PROTOCOL` | One of `auto`, `lpd`, `ipp`, `socket` or `cups`. Auto selects a reachable port before sending. |
-| `INKYARD_PORTAL_URL` | Optional URL returned by /api/network_info. The portal display, copy action and QR code always use the current portal directory without query parameters or fragments. |
+| `INKYARD_PORTAL_URL` | Optional public URL for the homepage, QR code, copied link, poster and /api/network_info. When opened via a different IPv4 host, the dialog and poster also show the current directory as a text fallback. Without a configured URL, sharing uses the current directory. Query parameters and fragments are excluded from shared links. |
 | `PORT` | Port for the built-in development server. Defaults to the first available port starting at 5000. |
 | `INKYARD_NO_BROWSER` | Set to `1` to prevent automatic browser launch on Windows. |
 
@@ -33,7 +33,7 @@ gunicorn --bind 127.0.0.1:8000 --workers 1 --threads 4 --timeout 120 server:app
 
 Use a service manager and a trusted HTTPS reverse proxy. Forward the authorization header and allow the desired request size up to 100 MiB. Disable request-body disk buffering and body/header logging at the proxy. Restrict access to the intended campus network. Serve only the public static tree and application routes. Keep the writable `logs/` directory private.
 
-To mount the portal under a path such as `/print.example.edu/`, redirect the URL without its trailing slash to the directory URL. Strip the prefix before forwarding requests to Flask. For Nginx use `location /print.example.edu/ { proxy_pass http://127.0.0.1:18765/; }` with your gateway's port and the proxy settings above. The trailing slash on both paths matters. Assets, API requests and QR links follow the directory automatically.
+To mount the portal under a path such as `/print.example.edu/`, redirect the URL without its trailing slash to the directory URL. Strip the prefix before forwarding requests to Flask. For Nginx use `location /print.example.edu/ { proxy_pass http://127.0.0.1:18765/; }` with your gateway's port and the proxy settings above. The trailing slash on both paths matters. Assets and API requests follow the directory automatically. Set `INKYARD_PORTAL_URL` to share a stable domain that redirects to this directory.
 
 ## Direct IPP and static hosting
 
