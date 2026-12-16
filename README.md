@@ -22,7 +22,7 @@ python build_static.py
 
 Extract `InkYard-PDF.zip` on a static web host. Serve the files over HTTP(S) with JavaScript MIME types for `.js` and `.mjs`, and `application/wasm` for `.wasm`. Keep the directory structure. Opening the HTML via `file://` does not work with module workers. Python is needed for building the bundle only. The first PDF loads PDF.js and its parser worker (1.87 MB before HTTP compression). Fonts, CMaps and special image decoders load on demand from the same host. Editing a PDF loads a separate worker and pdf-lib (0.52 MB before compression). The portal does not load Python in the browser.
 
-To use a separate gateway, build with `python build_static.py --gateway https://print.example.edu` and configure `INKYARD_STATIC_ORIGIN` on the gateway. The gateway defaults to the site's own origin. Without a gateway, the static site supports local PDF processing and download only.
+To use a separate gateway, build with `python build_static.py --gateway https://print.example.edu` and configure `INKYARD_STATIC_ORIGIN` on the gateway. By default the portal looks for the gateway in its own directory. Without a gateway, the static site supports local PDF processing and download only.
 
 ## Gateway deployment
 

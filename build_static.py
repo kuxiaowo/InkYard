@@ -23,7 +23,6 @@ def build(output, gateway="", ipp_uri="", *, direct_ipp_enabled=False):
     template = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=True)
     html = template.get_template("index.html").render(
         portal_url="", gateway_url=gateway, ipp_uri=ipp_uri, direct_ipp_enabled=direct_ipp_enabled,
-        url_for=lambda endpoint, filename: "./static/" + filename,
     )
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -39,7 +38,7 @@ def build(output, gateway="", ipp_uri="", *, direct_ipp_enabled=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gateway", default="", help="Optional server origin (defaults to this site)")
+    parser.add_argument("--gateway", default="", help="Optional server origin (defaults to the portal directory)")
     parser.add_argument("--ipp-uri", default="", help="Optional initial printer URI")
     parser.add_argument("--output", default="InkYard-PDF.zip")
     args = parser.parse_args()
