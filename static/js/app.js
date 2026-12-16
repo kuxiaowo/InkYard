@@ -30,8 +30,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const printerStatusText = document.getElementById("printerStatusText");
   const openConnectBtn = document.getElementById("openConnectBtn");
   const openStatsBtn = document.getElementById("openStatsBtn");
-  const heroPortalUrl = document.getElementById("heroPortalUrl");
-  const networkBadge = document.getElementById("networkBadge");
 
   // Elements - Upload & Queue
   const dropZone = document.getElementById("dropZone");
@@ -67,7 +65,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const duplexToggle = document.getElementById("duplexToggle");
   const pageRangeInput = document.getElementById("pageRange");
   const copiesInput = document.getElementById("copiesInput");
-  const printerIpInput = document.getElementById("printerIp");
 
   // Elements - Advanced Settings Accordion
   const advancedSettingsCard = document.getElementById("advancedSettingsCard");
@@ -138,6 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const directPanel = document.getElementById("directPanel");
   const gatewayPanel = document.getElementById("gatewayPanel");
   const gateway = gatewayPanel.dataset.origin;
+  const retryGateway = document.getElementById("retryGateway");
   const ippUri = document.getElementById("ippUri");
   const checkIpp = document.getElementById("checkIpp");
   const ippResult = document.getElementById("ippResult");
@@ -160,6 +158,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("directSubtitle").hidden = !direct;
     directPanel.hidden = !direct;
     gatewayPanel.hidden = direct;
+    retryGateway.hidden = true;
     openStatsBtn.hidden = direct || !!gateway;
     studentNameInput.required = !direct;
     ippUri.required = direct;
@@ -174,28 +173,27 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     connection("Checking server…");
-    bind(printerIpInput, "Checking…", "正在检查…", "value");
     const info = document.getElementById("gatewayInfo");
-    const origin = gateway || location.origin;
-    function gatewayInfo(en = "", cn = "") {
-      bind(info, "Gateway · " + origin + en, "打印服务器 · " + origin + cn);
-    }
-    gatewayInfo();
+    info.hidden = true;
     try {
       const res = await fetch(gateway + "/api/printer_status", {redirect: "error", signal: AbortSignal.timeout(10000)});
       if (!res.ok) throw Error();
       const data = await res.json();
       if (version !== routeVersion) return;
       canPrint = Boolean(data.enabled);
-      bind(printerIpInput, data.ip || "Not configured", data.ip || "未配置", "value");
       connection(!canPrint ? "Server not configured" : data.online ? "Server ready" : "Printer unreachable",
         canPrint && data.online ? "" : "offline");
-      if (!canPrint) gatewayInfo(" · Configure the printer on the server.", " · 请在服务器上配置打印机。");
+      retryGateway.hidden = canPrint && data.online;
+      if (!canPrint) {
+        bind(info, "Configure the printer on the server.", "请在服务器上配置打印机。");
+        info.hidden = false;
+      }
     } catch {
       if (version !== routeVersion) return;
-      bind(printerIpInput, "Unavailable", "不可用", "value");
       connection("Server unavailable", "offline");
-      gatewayInfo(" · Check the gateway address and try Server again.", " · 请检查服务器地址，然后重新选择服务器打印。");
+      retryGateway.hidden = false;
+      bind(info, "Check your network and retry.", "请检查网络后重试。");
+      info.hidden = false;
     }
     refreshActions();
   }
@@ -234,6 +232,7 @@ document.addEventListener("DOMContentLoaded", () => {
     directRoute.addEventListener("click", () => selectRoute(true));
   }
   serverRoute.addEventListener("click", () => selectRoute(false));
+  retryGateway.addEventListener("click", () => selectRoute(false));
   selectRoute(false);
 
   // 3. Batch File Upload & Document Queue Management
@@ -954,62 +953,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 9. Connect Device / QR Code Modal
   // =========================================================================
-  if (!heroPortalUrl.textContent.trim()) {
-    const here = location.origin + location.pathname;
-    heroPortalUrl.textContent = here;
-    connectModalUrl.value = here;
-    const code = connectModal.querySelector("code");
-    if (code) code.textContent = here;
-  }
+  const portalUrl = connectModalUrl.value.trim() || location.origin + location.pathname;
+  connectModalUrl.value = portalUrl;
 
-  function renderQrCode(targetUrl) {
-    if (!qrCanvasContainer || !window.QRCode) return;
-    const url = targetUrl || (heroPortalUrl && heroPortalUrl.textContent.trim().startsWith("http")
-      ? heroPortalUrl.textContent.trim()
-      : (connectModalUrl && connectModalUrl.value.trim().startsWith("http") ? connectModalUrl.value.trim() : window.location.href));
-    if (connectModalUrl && (!connectModalUrl.value || targetUrl)) {
-      connectModalUrl.value = url;
-    }
-    
-    qrCanvasContainer.innerHTML = "";
-    new window.QRCode(qrCanvasContainer, {
-      text: url,
-      width: 240,
-      height: 240,
-      colorDark: "#000000",
-      colorLight: "#ffffff",
-      correctLevel: (window.QRCode.CorrectLevel && window.QRCode.CorrectLevel.M !== undefined) ? window.QRCode.CorrectLevel.M : 0
-    });
-  }
-
-  function showConnectModal() {
-    let url = (heroPortalUrl && heroPortalUrl.textContent.trim().startsWith("http"))
-      ? heroPortalUrl.textContent.trim()
-      : (connectModalUrl && connectModalUrl.value.trim().startsWith("http") ? connectModalUrl.value.trim() : window.location.href);
-    if (connectModalUrl) connectModalUrl.value = url;
-    
-    if (!qrCanvasContainer || qrCanvasContainer.children.length === 0) {
-      renderQrCode(url);
-    }
+  openConnectBtn.addEventListener("click", () => {
     connectModal.classList.add("active");
-  }
-
-  // Pre-generate QR code on initial page load
-  try {
-    renderQrCode();
-  } catch (e) {
-    console.warn("Initial QR render skipped:", e);
-  }
-
-  if (openConnectBtn) openConnectBtn.addEventListener("click", showConnectModal);
-  if (networkBadge) networkBadge.addEventListener("click", () => {
-    const url = heroPortalUrl ? heroPortalUrl.textContent.trim() : window.location.href;
-    if (!navigator.clipboard) return showConnectModal();
-    navigator.clipboard.writeText(url).then(() => {
-      showToast("Portal link copied to clipboard!");
-    }).catch(() => {
-      showConnectModal();
-    });
+    if (qrCanvasContainer.childElementCount || !window.QRCode) return;
+    try {
+      new window.QRCode(qrCanvasContainer, {
+        text: portalUrl, width: 240, height: 240,
+        colorDark: "#000000", colorLight: "#ffffff",
+        correctLevel: window.QRCode.CorrectLevel?.M ?? 0
+      });
+    } catch (error) {
+      console.warn("QR code unavailable", error);
+    }
   });
 
   if (closeConnectModalBtn) closeConnectModalBtn.addEventListener("click", () => {
@@ -1020,7 +978,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (connectModalUrl) {
       connectModalUrl.select();
       try {
-        await navigator.clipboard.writeText(connectModalUrl.value);
+        if (navigator.clipboard) await navigator.clipboard.writeText(portalUrl);
+        else if (!document.execCommand("copy")) throw Error("Copy unavailable");
         showToast("Portal link copied to clipboard!");
       } catch {
         showToast("Copy the selected link manually.", false, "请手动复制已选中的网址。");

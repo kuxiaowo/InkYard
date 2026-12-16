@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
   <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/apple_style.css') }}?v=20261216-zh6">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/apple_style.css') }}?v=20261216-pdf2">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -66,14 +66,6 @@
         <span id="serverSubtitle" data-en="Preview and select pages on this device. Send the final PDF through the server.">在本机预览和选页，通过服务器发送最终 PDF</span>
         <span id="directSubtitle" data-en="Preview and select pages on this device. Print directly via IPP." hidden>在本机预览和选页，IPP 直连打印</span>
       </p>
-      
-      <!-- Network Access Pill -->
-      <div class="network-badge" id="networkBadge" title="点击复制链接" data-en-title="Tap to copy link for iPad or another laptop">
-        <span class="badge-icon">🌐</span>
-        <span data-en="Classroom Portal:">打印网址</span>
-        <strong id="heroPortalUrl">{{ portal_url }}</strong>
-        <span class="badge-action" data-en="Copy Link">复制链接</span>
-      </div>
     </section>
 
     <div class="portal-grid">
@@ -188,7 +180,7 @@
             <h2 class="card-title" data-en="Print Details">打印设置</h2>
           </div>
 
-          <div class="form-group">
+          <div class="form-group"{% if not direct_ipp_enabled %} hidden{% endif %}>
             <span class="form-label" id="routeLabel" data-en="Print via">打印方式</span>
             <div class="segmented-control" role="group" aria-labelledby="routeLabel">
               <button type="button" class="segment-btn active" id="serverRoute" aria-pressed="true" data-en="Server">服务器打印</button>
@@ -205,11 +197,8 @@
             <p class="route-note" role="status" id="ippResult" data-en="Checks PDF support without sending a file. Use Server if direct access is blocked.">仅检查打印机是否支持 PDF，不发送文件。若直连受限，请使用服务器打印。</p>
           </div>
           <div id="gatewayPanel" data-origin="{{ gateway_url | default('') }}">
-            <div class="form-group">
-              <label class="form-label" for="printerIp" data-en="Server printer">服务器连接的打印机</label>
-              <input type="text" id="printerIp" class="apple-input" readonly>
-              <p class="route-note" id="gatewayInfo"></p>
-            </div>
+            <p class="route-note" id="gatewayInfo" hidden></p>
+            <button type="button" class="nav-btn" id="retryGateway" hidden data-en="Retry connection">重新连接</button>
           </div>
           <div class="form-group">
             <label class="form-label" for="studentName" data-en="Student name or alias">姓名或昵称</label>
@@ -390,10 +379,10 @@
       </div>
 
       <div class="connect-url-box">
-        <span class="connect-url-label" data-en="Portal URL (Type directly in browser)">打印网址（可直接在浏览器中打开）</span>
+        <label for="connectModalUrl" class="connect-url-label" data-en="🌐 Portal URL">🌐 打印网址</label>
         <div class="connect-url-row">
           <input type="text" id="connectModalUrl" class="apple-input-mono" readonly value="{{ portal_url }}">
-          <button class="nav-btn" id="copyUrlBtn" data-en="Copy">复制</button>
+          <button class="nav-btn" id="copyUrlBtn" data-en="Copy Link">复制链接</button>
         </div>
       </div>
 
@@ -476,6 +465,6 @@
   {% if direct_ipp_enabled %}
   <script src="{{ url_for('static', filename='js/ipp.js') }}"></script>
   {% endif %}
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261216-pdf1"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261216-pdf2"></script>
 </body>
 </html>
