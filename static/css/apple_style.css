@@ -2056,3 +2056,62 @@ input:checked + .slider-round:before {
     opacity: 0;
   }
 }
+/* A persistent status beside the document queue also works for long conversions. */
+#localStatus, #resultDetails p {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  margin: 12px 0 0;
+}
+#localStatus { color: var(--text-secondary); }
+#resultDetails { max-height: 48vh; overflow: auto; }
+#resultDetails .job-error { color: #b33b22; }
+#pageRange[aria-invalid="true"] { outline: 2px solid var(--accent-orange); }
+.apple-input[readonly] { color: var(--text-secondary); }
+@media (prefers-color-scheme: dark) {
+  #resultDetails .job-error { color: #ff9980; }
+}
+
+@media (max-width: 768px) {
+  .apple-nav {
+    position: static;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .nav-right { display: contents; }
+  .nav-brand { flex: 1 1 48%; }
+  .status-pill, .nav-btn { padding: 4px 6px; font-size: 12px; }
+  .main-content { padding: 22px 12px; }
+  .portal-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .portal-grid > * { min-width: 0; }
+  .apple-card { padding: 16px; }
+  .hero-title { font-size: 30px; }
+  .hero-subtitle { font-size: 15px; }
+  .network-badge { max-width: 100%; flex-wrap: wrap; justify-content: center; }
+  .network-badge strong { overflow-wrap: anywhere; }
+  .card-header, .queue-header-row { flex-wrap: wrap; gap: 6px; }
+  .col-sidebar { order: 1; }
+  .col-right { order: 2; }
+  .sidebar-card { position: static; }
+  .page-thumbnail-gallery { max-height: 46vh; }
+}
+
+#jobProgress {
+  position: fixed;
+  z-index: 110;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  padding: 12px 20px;
+  border-radius: var(--radius-lg);
+  width: max-content;
+  max-width: 90%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}

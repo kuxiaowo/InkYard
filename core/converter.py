@@ -317,7 +317,9 @@ def convert_docx_fallback(input_path: str, output_path: str) -> bool:
         r"C:\Windows\Fonts\arial.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
-    font_name = "Helvetica"
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    font_name = "STSong-Light"
+    pdfmetrics.registerFont(UnicodeCIDFont(font_name))
     for fp in system_font_paths:
         if os.path.exists(fp):
             try:
@@ -462,7 +464,9 @@ def convert_pptx_fallback(input_path: str, output_path: str) -> bool:
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.lib import colors
 
-    font_name = "Helvetica"
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    font_name = "STSong-Light"
+    pdfmetrics.registerFont(UnicodeCIDFont(font_name))
     system_font_paths = [
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
         "/Library/Fonts/Arial Unicode.ttf",
@@ -624,12 +628,23 @@ def convert_text_to_pdf(input_path: str, output_path: str) -> bool:
         content = f.read()
     
     doc = fitz.open()
-    lines = content.splitlines()
-    lines_per_page = 45
-    for i in range(0, max(1, len(lines)), lines_per_page):
-        page = doc.new_page(width=595, height=842) # A4
-        chunk = "\n".join(lines[i:i + lines_per_page])
-        page.insert_text((40, 50), chunk, fontsize=10)
+    import unicodedata
+    lines = []
+    for paragraph in content.expandtabs(4).splitlines():
+        line, columns = "", 0
+        for char in paragraph:
+            width = 2 if unicodedata.east_asian_width(char) in "WFA" else 1
+            if columns + width > 86:
+                lines.append(line)
+                line, columns = "", 0
+            line += char
+            columns += width
+        lines.append(line)
+    for i in range(0, max(1, len(lines)), 45):
+        page = doc.new_page(width=595, height=842)
+        for row, line in enumerate(lines[i:i + 45]):
+            page.insert_text((40, 50 + row * 16), line, fontsize=10,
+                             fontname="helv" if line.isascii() else "china-s")
     doc.save(output_path)
     doc.close()
     return True

@@ -237,11 +237,11 @@ if exist ".venv\Scripts\python.exe" (
 )
 
 REM Fast check if core dependencies are already installed (enables instant offline startup)
-echo [*] Checking dependencies (Flask, PyMuPDF, Pillow, OpenCV)...
+echo [*] Checking dependencies (Flask, pypdf)...
 if "!RUN_PY!"=="py -3" (
-    py -3 -c "import flask, fitz, PIL, reportlab, docx, pptx" >nul 2>&1
+    py -3 -c "import flask, pypdf" >nul 2>&1
 ) else (
-    "!RUN_PY!" -c "import flask, fitz, PIL, reportlab, docx, pptx" >nul 2>&1
+    "!RUN_PY!" -c "import flask, pypdf" >nul 2>&1
 )
 if !errorlevel! neq 0 (
     REM Verify pip is available
@@ -264,12 +264,12 @@ if !errorlevel! neq 0 (
             echo [WARN] Domestic mirrors failed, trying standard PyPI repository...
             py -3 -m pip install -r requirements.txt --quiet
         )
-        py -3 -c "import flask, fitz, PIL" >nul 2>&1
+        py -3 -c "import flask, pypdf" >nul 2>&1
         if !errorlevel! neq 0 (
-            echo [*] Installing essential core packages (Flask, PyMuPDF, Pillow, ReportLab)...
-            py -3 -m pip install flask pymupdf Pillow reportlab python-docx python-pptx requests -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
+            echo [*] Installing essential core packages (Flask, pypdf)...
+            py -3 -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
         )
-        py -3 -c "import flask, fitz, PIL" >nul 2>&1
+        py -3 -c "import flask, pypdf" >nul 2>&1
     ) else (
         "!RUN_PY!" -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
         if !errorlevel! neq 0 (
@@ -280,12 +280,12 @@ if !errorlevel! neq 0 (
             echo [WARN] Domestic mirrors failed, trying standard PyPI repository...
             "!RUN_PY!" -m pip install -r requirements.txt --quiet
         )
-        "!RUN_PY!" -c "import flask, fitz, PIL" >nul 2>&1
+        "!RUN_PY!" -c "import flask, pypdf" >nul 2>&1
         if !errorlevel! neq 0 (
-            echo [*] Installing essential core packages (Flask, PyMuPDF, Pillow, ReportLab)...
-            "!RUN_PY!" -m pip install flask pymupdf Pillow reportlab python-docx python-pptx requests -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
+            echo [*] Installing essential core packages (Flask, pypdf)...
+            "!RUN_PY!" -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
         )
-        "!RUN_PY!" -c "import flask, fitz, PIL" >nul 2>&1
+        "!RUN_PY!" -c "import flask, pypdf" >nul 2>&1
     )
 )
 
@@ -301,37 +301,6 @@ if !CORE_CHECK_CODE! neq 0 (
     pause
     exit /b 1
 )
-
-REM Probe OpenCV / NumPy C-extensions separately (prevent AVX2 CPU crash from blocking server)
-if "!RUN_PY!"=="py -3" (
-    py -3 -c "import numpy as np, cv2; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-) else (
-    "!RUN_PY!" -c "import numpy as np, cv2; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-)
-set "CV2_CHECK_CODE=!errorlevel!"
-if !CV2_CHECK_CODE! neq 0 (
-    echo [WARN] Native OpenCV/NumPy probe returned code !CV2_CHECK_CODE! on this CPU.
-    echo [*] Installing CPU-compatible wheels (numpy^<2.0.0, opencv-python-headless==4.8.1.78)...
-    set "INKYARD_REPAIR_ATTEMPTED=1"
-    if "!RUN_PY!"=="py -3" (
-        py -3 -m pip install --upgrade "numpy>=1.24.0,<2.0.0" "opencv-python-headless==4.8.1.78" -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
-        py -3 -c "import numpy as np, cv2; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-    ) else (
-        "!RUN_PY!" -m pip install --upgrade "numpy>=1.24.0,<2.0.0" "opencv-python-headless==4.8.1.78" -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
-        "!RUN_PY!" -c "import numpy as np, cv2; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-    )
-    if !errorlevel! neq 0 (
-        echo [INFO] Enabling pure-Pillow compatibility mode for older classroom CPU...
-        set "INKYARD_SKIP_CV2=1"
-        if "!RUN_PY!"=="py -3" (
-            py -3 -c "import numpy as np; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-        ) else (
-            "!RUN_PY!" -c "import numpy as np; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-        )
-        if !errorlevel! neq 0 set "INKYARD_SKIP_NUMPY=1"
-    )
-)
-
 echo.
 echo =================================================================
 echo   INKYARD SERVER STARTING...
@@ -345,7 +314,7 @@ echo.
 echo   Students on iPad, Mac, and Windows can open in browser:
 echo   --^> http://[IPv4_ADDRESS_ABOVE]:5000 (or :5050 if 5000 is busy)
 echo.
-echo   Target Printer: Canon Multifunction @ 192.0.2.1
+echo   Target Printer: !INKYARD_PRINTER_IP! (empty = local only)
 echo =================================================================
 echo.
 

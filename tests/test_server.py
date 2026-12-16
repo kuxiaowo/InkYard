@@ -8,6 +8,14 @@ from server import app
 class TestServerAPI(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        config = patch.dict(app.config, DATABASE=Path(folder.name) / "test.db",
+                            TOKENS=("test-code",), PRINTER_IP="")
+        config.start()
+        self.addCleanup(config.stop)
         self.client = app.test_client()
 
     def test_index_route(self):
@@ -47,228 +55,10 @@ class TestServerAPI(unittest.TestCase):
             "contact": "@debate",
             "badge": "Club"
         }
-        res_post = self.client.post("/api/ads", json=new_ad)
+        res_post = self.client.post("/api/ads", json=new_ad, headers={"Authorization": "Bearer test-code"})
         self.assertEqual(res_post.status_code, 200)
         created = res_post.get_json()
         self.assertEqual(created["title"], "Debate Club")
-
-    def test_upload_and_preview_workflow(self):
-        # Create a test PDF in memory
-        doc = fitz.open()
-        p = doc.new_page(width=500, height=700)
-        p.insert_text((50, 100), "API Test PDF Page 1", fontsize=18)
-        p = doc.new_page(width=500, height=700)
-        p.insert_text((50, 100), "API Test PDF Page 2", fontsize=18)
-        pdf_bytes = doc.tobytes()
-        doc.close()
-
-        # 1. Upload
-        data = {
-            "file": (io.BytesIO(pdf_bytes), "test_doc.pdf")
-        }
-        res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-        self.assertEqual(res_up.status_code, 200)
-        up_data = res_up.get_json()
-        self.assertTrue(up_data["success"])
-        self.assertEqual(up_data["total_pages"], 2)
-        doc_id = up_data["doc_id"]
-
-        # 2. Preview
-        preview_req = {
-            "doc_id": doc_id,
-            "page": 2,
-            "mode": "matrix"
-        }
-        res_prev = self.client.post("/api/preview", json=preview_req)
-        self.assertEqual(res_prev.status_code, 200)
-        prev_data = res_prev.get_json()
-        self.assertEqual(prev_data["page"], 2)
-        self.assertTrue(prev_data["proc_b64"].startswith("data:image/jpeg;base64,"))
-
-        # 3. Print (with mock protocol for test stability)
-        print_req = {
-            "doc_id": doc_id,
-            "student_name": "TestStudent",
-            "job_name": "test_doc.pdf",
-            "ink_mode": "matrix",
-            "page_range": "1-2",
-            "duplex": True,
-            "copies": 1,
-            "protocol": "mock"
-        }
-        res_print = self.client.post("/api/print", json=print_req)
-        self.assertEqual(res_print.status_code, 200)
-        print_data = res_print.get_json()
-        self.assertTrue(print_data["success"])
-        self.assertEqual(print_data["student_name"], "TestStudent")
-        self.assertTrue(print_data["duplex"])
-
-        # 4. Download
-        dl_req = {
-            "doc_id": doc_id,
-            "ink_mode": "matrix",
-            "page_range": "1",
-            "clean_name": "test_doc"
-        }
-        res_dl = self.client.post("/api/download", json=dl_req)
-        self.assertEqual(res_dl.status_code, 200)
-        self.assertEqual(res_dl.mimetype, "application/pdf")
-        self.assertGreater(len(res_dl.data), 100)
-        res_dl.close()
-
-    def test_upload_png_and_eco_mode_preview(self):
-        from PIL import Image
-        import numpy as np
-        # Create a test PNG image (landscape 1600x900)
-        im = Image.new("RGB", (1600, 900), (255, 200, 150))
-        png_buf = io.BytesIO()
-        im.save(png_buf, format="PNG")
-        png_bytes = png_buf.getvalue()
-
-        # 1. Upload PNG
-        data = {
-            "file": (io.BytesIO(png_bytes), "sample_photo.png")
-        }
-        res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-        self.assertEqual(res_up.status_code, 200)
-        up_data = res_up.get_json()
-        self.assertTrue(up_data["success"])
-        self.assertEqual(up_data["total_pages"], 1)
-        doc_id = up_data["doc_id"]
-
-        # 2. Preview in Eco Mode
-        preview_req = {
-            "doc_id": doc_id,
-            "page": 1,
-            "mode": "eco"
-        }
-        res_prev = self.client.post("/api/preview", json=preview_req)
-        self.assertEqual(res_prev.status_code, 200)
-        prev_data = res_prev.get_json()
-        self.assertEqual(prev_data["mode"], "eco")
-        self.assertTrue(prev_data["proc_b64"].startswith("data:image/jpeg;base64,"))
-        self.assertGreater(prev_data["ink_saved_pct"], 0.0)
-
-    def test_upload_sample_pages_multipage(self):
-        sample_path = "spool/sample.pages"
-        if os.path.exists(sample_path) and os.path.exists("/usr/bin/qlmanage"):
-            with open(sample_path, "rb") as f:
-                pages_bytes = f.read()
-            data = {
-                "file": (io.BytesIO(pages_bytes), "class_reading.pages")
-            }
-            res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-            self.assertEqual(res_up.status_code, 200)
-            up_data = res_up.get_json()
-            self.assertTrue(up_data["success"])
-            # Must convert all 6 pages, not just 1
-            self.assertEqual(up_data["total_pages"], 6)
-
-    def test_thumbnail_endpoint(self):
-        doc = fitz.open()
-        p = doc.new_page(width=400, height=500)
-        p.insert_text((40, 80), "Thumbnail Test")
-        pdf_bytes = doc.tobytes()
-        doc.close()
-
-        data = {"file": (io.BytesIO(pdf_bytes), "thumb_doc.pdf")}
-        res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-        self.assertEqual(res_up.status_code, 200)
-        doc_id = res_up.get_json()["doc_id"]
-
-        res_thumb = self.client.get(f"/api/thumbnail/{doc_id}/1")
-        self.assertEqual(res_thumb.status_code, 200)
-        self.assertEqual(res_thumb.mimetype, "image/jpeg")
-        self.assertGreater(len(res_thumb.data), 100)
-
-        # Boundary tests: page 0, page 99, nonexistent doc
-        res_zero = self.client.get(f"/api/thumbnail/{doc_id}/0")
-        self.assertEqual(res_zero.status_code, 400)
-        res_oob = self.client.get(f"/api/thumbnail/{doc_id}/99")
-        self.assertEqual(res_oob.status_code, 400)
-        res_nodoc = self.client.get("/api/thumbnail/nonexistent_123/1")
-        self.assertEqual(res_nodoc.status_code, 404)
-
-    def test_multi_file_upload_and_batch_print(self):
-        # Create two test PDFs
-        doc1 = fitz.open()
-        doc1.new_page().insert_text((50, 50), "Batch Doc 1")
-        b1 = doc1.tobytes()
-        doc1.close()
-
-        doc2 = fitz.open()
-        doc2.new_page().insert_text((50, 50), "Batch Doc 2")
-        b2 = doc2.tobytes()
-        doc2.close()
-
-        data = {
-            "files": [
-                (io.BytesIO(b1), "doc1.pdf"),
-                (io.BytesIO(b2), "doc2.pdf")
-            ]
-        }
-        res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-        self.assertEqual(res_up.status_code, 200)
-        data_up = res_up.get_json()
-        self.assertTrue(data_up["success"])
-        self.assertIn("docs", data_up)
-        self.assertEqual(len(data_up["docs"]), 2)
-
-        # Batch print
-        batch_req = {
-            "jobs": [
-                {
-                    "doc_id": data_up["docs"][0]["doc_id"],
-                    "student_name": "Student A",
-                    "job_name": "doc1.pdf",
-                    "protocol": "mock"
-                },
-                {
-                    "doc_id": data_up["docs"][1]["doc_id"],
-                    "student_name": "Student A",
-                    "job_name": "doc2.pdf",
-                    "protocol": "mock"
-                }
-            ]
-        }
-        res_bp = self.client.post("/api/batch_print", json=batch_req)
-        self.assertEqual(res_bp.status_code, 200)
-        bp_data = res_bp.get_json()
-        self.assertTrue(bp_data["success"])
-        self.assertEqual(bp_data["total_jobs"], 2)
-
-    def test_advanced_print_parameters(self):
-        doc = fitz.open()
-        doc.new_page().insert_text((50, 50), "Advanced Print Page 1")
-        doc.new_page().insert_text((50, 50), "Advanced Print Page 2")
-        pdf_bytes = doc.tobytes()
-        doc.close()
-
-        res_up = self.client.post("/api/upload", data={"file": (io.BytesIO(pdf_bytes), "adv.pdf")}, content_type="multipart/form-data")
-        doc_id = res_up.get_json()["doc_id"]
-
-        print_req = {
-            "doc_id": doc_id,
-            "student_name": "Alice",
-            "job_name": "adv.pdf",
-            "ink_mode": "eco",
-            "page_range": "all",
-            "duplex": True,
-            "copies": 2,
-            "binding": "short",
-            "collate": False,
-            "invert_color": True,
-            "nup": 2,
-            "protocol": "mock"
-        }
-        res_print = self.client.post("/api/print", json=print_req)
-        self.assertEqual(res_print.status_code, 200)
-        p_data = res_print.get_json()
-        self.assertTrue(p_data["success"])
-        self.assertEqual(p_data["binding"], "short")
-        self.assertFalse(p_data["collate"])
-        self.assertTrue(p_data["invert_color"])
-        self.assertEqual(p_data["nup"], 2)
 
     def test_network_info_endpoint(self):
         res = self.client.get("/api/network_info")
@@ -277,69 +67,6 @@ class TestServerAPI(unittest.TestCase):
         self.assertIn("local_ip", data)
         self.assertIn("portal_url", data)
         self.assertTrue(data["portal_url"].startswith("http://"))
-
-    def test_default_mode_eco_across_endpoints(self):
-        # 1. Index page has eco mode active
-        res_index = self.client.get("/")
-        self.assertEqual(res_index.status_code, 200)
-        self.assertIn(b'mode-card active" data-mode="eco"', res_index.data)
-        self.assertNotIn(b'mode-card active" data-mode="matrix"', res_index.data)
-
-        # 2. Upload defaults to eco preview
-        doc = fitz.open()
-        doc.new_page().insert_text((50, 50), "Test Document Page")
-        pdf_bytes = doc.tobytes()
-        doc.close()
-
-        data = {"file": (io.BytesIO(pdf_bytes), "eco_test.pdf")}
-        res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-        self.assertEqual(res_up.status_code, 200)
-        up_data = res_up.get_json()
-        self.assertEqual(up_data["preview"]["mode"], "eco")
-        doc_id = up_data["doc_id"]
-
-        # 3. Preview without explicit mode defaults to eco
-        res_prev = self.client.post("/api/preview", json={"doc_id": doc_id, "page": 1})
-        self.assertEqual(res_prev.status_code, 200)
-        self.assertEqual(res_prev.get_json()["mode"], "eco")
-
-        # 4. Preview with invert_color on white doc protects against black toner
-        res_inv = self.client.post("/api/preview", json={"doc_id": doc_id, "page": 1, "invert_color": True})
-        self.assertEqual(res_inv.status_code, 200)
-        inv_data = res_inv.get_json()
-        self.assertTrue(inv_data["invert_color"])
-        # proc_ink_density must stay low, not turn into solid black
-        self.assertLess(inv_data["proc_ink_density"], 10.0)
-
-        # 5. Print without explicit ink_mode defaults to eco
-        res_print = self.client.post("/api/print", json={"doc_id": doc_id, "protocol": "mock"})
-        self.assertEqual(res_print.status_code, 200)
-        self.assertEqual(res_print.get_json()["metrics"]["mode"], "eco")
-
-    def test_parse_bool_string_robustness(self):
-        doc = fitz.open()
-        doc.new_page().insert_text((50, 50), "Test Document")
-        pdf_bytes = doc.tobytes()
-        doc.close()
-
-        data = {"file": (io.BytesIO(pdf_bytes), "bool_test.pdf")}
-        res_up = self.client.post("/api/upload", data=data, content_type="multipart/form-data")
-        doc_id = res_up.get_json()["doc_id"]
-
-        # String "false" for invert_color must NOT evaluate to True
-        res_prev = self.client.post("/api/preview", json={"doc_id": doc_id, "page": 1, "invert_color": "false"})
-        self.assertEqual(res_prev.status_code, 200)
-        self.assertFalse(res_prev.get_json()["invert_color"])
-
-        # String "0" must evaluate to False
-        res_prev0 = self.client.post("/api/preview", json={"doc_id": doc_id, "page": 1, "invert_color": "0"})
-        self.assertEqual(res_prev0.status_code, 200)
-        self.assertFalse(res_prev0.get_json()["invert_color"])
-
-        # String "true" must evaluate to True
-        res_prev1 = self.client.post("/api/preview", json={"doc_id": doc_id, "page": 1, "invert_color": "true"})
-        self.assertEqual(res_prev1.status_code, 200)
-        self.assertTrue(res_prev1.get_json()["invert_color"])
 
     def test_lan_ip_validator(self):
         from server import is_valid_lan_ip
@@ -381,8 +108,8 @@ class TestServerAPI(unittest.TestCase):
         for name in package.INCLUDE_FILES:
             shutil.copyfile(package.BASE_DIR / name, base_dir / name)
         for name in package.INCLUDE_DIRS:
-            shutil.copytree(package.BASE_DIR / name, base_dir / name)
-        with patch.multiple(package, BASE_DIR=base_dir, DESKTOP_DIR=base_dir / "Desktop",
+            shutil.copytree(package.BASE_DIR / name, base_dir / name, ignore=shutil.ignore_patterns("runtime", "__pycache__"))
+        with patch.multiple(package, BASE_DIR=base_dir,
                             OUTPUT_ZIP=base_dir / "InkYard_Windows10.zip"):
             package.create_windows_package()
 
@@ -399,6 +126,10 @@ class TestServerAPI(unittest.TestCase):
                 self.assertIn("InkYard/setup_windows.ps1", names)
                 self.assertIn("InkYard/static/js/qrcode.min.js", names)
                 self.assertIn("InkYard/static/js/app.js", names)
+                self.assertIn("InkYard/static/js/document-worker.js", names)
+                self.assertIn("InkYard/setup_runtime.py", names)
+                self.assertIn("InkYard/runtime-lock.json", names)
+                self.assertFalse(any(n.startswith(("InkYard/spool/", "InkYard/logs/")) for n in names))
 
                 # Ensure Windows scripts inside the zip have CRLF and are pure ASCII
                 for script_name in [
@@ -447,7 +178,7 @@ class TestServerAPI(unittest.TestCase):
         run_simple_bat = (base_dir / "run_server.bat").read_text(encoding="ascii")
         install_bat = (base_dir / "install_python.bat").read_text(encoding="ascii")
         deploy_bat = (base_dir / "deploy_seewo.bat").read_text(encoding="ascii")
-        reqs = (base_dir / "requirements.txt").read_text(encoding="utf-8")
+        reqs = (base_dir / "requirements-dev.txt").read_text(encoding="utf-8")
 
         # 1. Must set UTF-8 code page (chcp 65001) and delayed expansion
         for bat_name, bat_text in [
@@ -515,51 +246,3 @@ class TestServerAPI(unittest.TestCase):
             port = find_available_port(5000)
             self.assertEqual(port, 5050)
             mock_sock_unix.setsockopt.assert_called_with(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-
-    def test_probe_native_modules_handles_avx2_crash(self):
-        """Verify _probe_native_modules catches negative Windows NTSTATUS crash codes (-1073741795 / 0xC000001D)."""
-        from unittest.mock import patch, MagicMock
-        from server import _probe_native_modules, _get_probe_cache_key
-
-        cache_key = _get_probe_cache_key()
-        self.assertIn("numpy:", cache_key)
-        self.assertIn("PIL:", cache_key)
-        self.assertIn("fitz:", cache_key)
-        self.assertIn("cv2:", cache_key)
-
-        old_skip_cv2 = os.environ.get("INKYARD_SKIP_CV2")
-        old_auto_repair = os.environ.get("INKYARD_AUTO_REPAIR")
-        os.environ["INKYARD_AUTO_REPAIR"] = "0"
-        try:
-            def fake_run(cmd, *args, **kwargs):
-                res = MagicMock()
-                stmt = cmd[2] if len(cmd) > 2 else ""
-                if "import cv2" in stmt:
-                    # Simulate Windows STATUS_ILLEGAL_INSTRUCTION (0xC000001D = -1073741795)
-                    res.returncode = -1073741795
-                else:
-                    res.returncode = 0
-                return res
-
-            with patch("server.subprocess.run", side_effect=fake_run):
-                probe_res = _probe_native_modules(force=True)
-                self.assertTrue(probe_res["numpy"])
-                self.assertTrue(probe_res["PIL"])
-                self.assertTrue(probe_res["fitz"])
-                self.assertFalse(probe_res["cv2"])
-                self.assertEqual(os.environ.get("INKYARD_SKIP_CV2"), "1")
-        finally:
-            if old_skip_cv2 is None:
-                os.environ.pop("INKYARD_SKIP_CV2", None)
-            else:
-                os.environ["INKYARD_SKIP_CV2"] = old_skip_cv2
-            if old_auto_repair is None:
-                os.environ.pop("INKYARD_AUTO_REPAIR", None)
-            else:
-                os.environ["INKYARD_AUTO_REPAIR"] = old_auto_repair
-
-
-if __name__ == "__main__":
-    unittest.main()
-
-

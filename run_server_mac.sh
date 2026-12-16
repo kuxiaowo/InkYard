@@ -24,7 +24,7 @@ export PORT
 
 echo "  ➜ Localhost:  http://localhost:${PORT}"
 echo "  ➜ School/LAN: http://${LOCAL_IP}:${PORT}"
-echo "  ➜ Printer:    Canon Multifunction @ 192.0.2.1"
+echo "  ➜ Printer:    ${INKYARD_PRINTER_IP:-Local only}"
 echo "-----------------------------------------------------------------"
 echo "  Students on iPad, Mac, and Windows can open: http://${LOCAL_IP}:${PORT}"
 echo "================================================================="

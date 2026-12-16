@@ -534,33 +534,20 @@ def parse_page_range(range_str: str, max_pages: int) -> list:
     """
     Parse page ranges like '1-3, 5, 7-9' (1-indexed) into 0-indexed integer list.
     """
-    if not range_str or range_str.strip().lower() in ("all", "*", ""):
+    import re
+    text = range_str.strip().lower()
+    if text in ("all", "*"):
         return list(range(max_pages))
-    
     pages = set()
-    parts = range_str.replace(" ", "").split(",")
-    for part in parts:
-        if not part:
-            continue
-        if "-" in part:
-            try:
-                start_s, end_s = part.split("-", 1)
-                start = max(1, int(start_s))
-                end = min(max_pages, int(end_s))
-                for p in range(start, end + 1):
-                    pages.add(p - 1)
-            except ValueError:
-                continue
-        else:
-            try:
-                p = int(part)
-                if 1 <= p <= max_pages:
-                    pages.add(p - 1)
-            except ValueError:
-                continue
-                
-    result = sorted(list(pages))
-    return result if result else list(range(max_pages))
+    for part in text.split(","):
+        match = re.fullmatch(r"([0-9]+)(?:\s*-\s*([0-9]+))?", part.strip())
+        if not match:
+            raise ValueError("Select at least one valid page")
+        first, last = int(match[1]), int(match[2] or match[1])
+        if not 1 <= first <= last <= max_pages:
+            raise ValueError("Page range is outside this document")
+        pages.update(range(first - 1, last))
+    return sorted(pages)
 
 
 def _pixmap_to_img(pix):
@@ -604,7 +591,8 @@ def generate_page_preview(
     page_num: int = 0,
     mode: str = "eco",
     max_dim: int = 850,
-    invert_color: bool = False
+    invert_color: bool = False,
+    binary: bool = False
 ) -> dict:
     """
     Quickly generates an original and processed preview image for a specific page.
@@ -627,7 +615,6 @@ def generate_page_preview(
     doc.close()
 
     orig_density = calculate_ink_density(img_bgr)
-    orig_bgr = img_bgr.copy()
 
     # Detect if original source page has a dark background
     is_dark_bg = is_dark_background(img_bgr)
@@ -642,7 +629,7 @@ def generate_page_preview(
         ink_saved_pct = 0.0
 
     # Encode original (un-inverted true source) and processed to JPEG
-    orig_bytes = _encode_image_bytes(orig_bgr, fmt=".jpg", quality=85)
+    orig_bytes = _encode_image_bytes(img_bgr, fmt=".jpg", quality=85)
     proc_bytes = _encode_image_bytes(proc_bgr, fmt=".jpg", quality=85)
 
     return {
@@ -651,8 +638,8 @@ def generate_page_preview(
         "mode": mode,
         "invert_color": invert_color,
         "is_dark_bg": is_dark_bg,
-        "orig_b64": "data:image/jpeg;base64," + base64.b64encode(orig_bytes).decode("utf-8"),
-        "proc_b64": "data:image/jpeg;base64," + base64.b64encode(proc_bytes).decode("utf-8"),
+        "orig_b64": orig_bytes if binary else "data:image/jpeg;base64," + base64.b64encode(orig_bytes).decode("utf-8"),
+        "proc_b64": proc_bytes if binary else "data:image/jpeg;base64," + base64.b64encode(proc_bytes).decode("utf-8"),
         "ink_saved_pct": round(ink_saved_pct, 1),
         "orig_ink_density": round(orig_density * 100, 2),
         "proc_ink_density": round(proc_density * 100, 2)
@@ -745,7 +732,9 @@ def process_pdf_document(
     page_range_str: str = "all",
     dpi: int = 180,
     invert_color: bool = False,
-    nup: int = 1
+    nup: int = 1,
+    progress=None,
+    max_bytes=None
 ) -> dict:
     """
     Renders selected PDF pages, applies the ink-saving pipeline (with optional color inversion),
@@ -753,7 +742,11 @@ def process_pdf_document(
     """
     doc_in = fitz.open(input_pdf_path)
     total_pages = len(doc_in)
-    target_pages = parse_page_range(page_range_str, total_pages)
+    try:
+        target_pages = parse_page_range(page_range_str, total_pages)
+    except ValueError:
+        doc_in.close()
+        raise
 
     # If mode is normal, no color inversion, nup==1, and all pages selected: fast copy
     if (mode == "normal" or not mode) and not invert_color and nup <= 1 and len(target_pages) == total_pages:
@@ -777,7 +770,10 @@ def process_pdf_document(
 
     total_savings = []
 
-    for page_idx in target_pages:
+    encoded_size = 0
+    for position, page_idx in enumerate(target_pages, 1):
+        if progress:
+            progress(position, len(target_pages))
         page = doc_in[page_idx]
         rect = page.rect
 
@@ -809,9 +805,13 @@ def process_pdf_document(
         else:
             img_bytes = _encode_image_bytes(proc_bgr, fmt=".jpg", quality=88)
 
+        encoded_size += len(img_bytes)
+        if max_bytes and encoded_size > max_bytes:
+            raise ValueError("Output too large. Select fewer pages.")
         # Create output page matching original dimensions
         new_page = doc_out.new_page(width=rect.width, height=rect.height)
         new_page.insert_image(rect, stream=img_bytes)
+        del pix, img_bgr, proc_bgr, img_bytes
 
     doc_in.close()
 

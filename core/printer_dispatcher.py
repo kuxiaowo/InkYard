@@ -5,24 +5,28 @@ Dispatches processed PDFs to Canon / Ricoh / Network printers via:
 2. PJL + Raw Socket over Port 9100
 3. IPP (Internet Printing Protocol RFC 8010) over Port 631
 4. Native CUPS `lp` command (macOS / Linux)
-5. Spool / Mock mode (when offline or for simulation)
 """
 
 import os
+import re
+import secrets
 import socket
 import struct
 import subprocess
 import time
 import urllib.request
-import urllib.error
-from pathlib import Path
+from urllib.parse import urlsplit
+
+
+class PrintRejected(RuntimeError):
+    """A definite refusal before the printer accepted this job."""
 
 
 def check_printer_connectivity(ip: str = "192.0.2.1", timeout: float = 1.2) -> dict:
     """
-    Test printer reachability across common printing ports (515, 631, 9100, 80, 8000).
+    Test printer reachability across common printing ports (515, 631, 9100).
     """
-    ports = [515, 631, 9100, 8000, 80]
+    ports = [515, 631, 9100]
     results = {}
     is_online = False
     t_start = time.time()
@@ -46,7 +50,7 @@ def check_printer_connectivity(ip: str = "192.0.2.1", timeout: float = 1.2) -> d
         "ip": ip,
         "ports": results,
         "latency_ms": latency_ms,
-        "recommended_protocol": "lpd" if results.get("515") else ("ipp" if results.get("631") else "socket")
+        "recommended_protocol": "lpd" if results.get("515") else ("ipp" if results.get("631") else "socket" if results["9100"] else None)
     }
 
 
@@ -111,9 +115,9 @@ def send_via_lpd(
     clean_user = " ".join((student_name or "Student").split()).strip()
     clean_job = " ".join((job_name or "Document.pdf").split()).strip()
     hostname = "localhost"
-    job_id = "001"
+    job_id = f"{secrets.randbelow(1000):03d}"
     
-    # Wrap in PJL to guarantee duplex, binding, collate, and secure print tags
+    # Request duplex, binding, collate and hold when supported by the printer.
     payload = build_pjl_payload(pdf_bytes, student_name, job_name, duplex, copies, binding=binding, collate=collate)
     
     # Build LPD control file content (RFC 1179: 'l' for binary raw print stream)
@@ -147,27 +151,27 @@ def send_via_lpd(
             s.sendall(b"\x02direct\n")
             ack = s.recv(1)
             if ack != b"\x00":
-                raise RuntimeError(f"LPD queue rejected by printer: ack={ack!r}")
+                raise PrintRejected(f"LPD queue rejected by printer: ack={ack!r}")
                 
         # 2. Receive control file command: \x02<count> cfA<id><host>\n
         cf_cmd = f"\x02{len(cf_data)} cfA{job_id}{hostname}\n".encode("ascii")
         s.sendall(cf_cmd)
         ack = s.recv(1)
         if ack != b"\x00":
-            raise RuntimeError(f"LPD control file cmd rejected: ack={ack!r}")
+            raise PrintRejected(f"LPD control file cmd rejected: ack={ack!r}")
             
         # Send control file bytes + 0x00
         s.sendall(cf_data + b"\x00")
         ack = s.recv(1)
         if ack != b"\x00":
-            raise RuntimeError(f"LPD control file data rejected: ack={ack!r}")
+            raise PrintRejected(f"LPD control file data rejected: ack={ack!r}")
             
         # 3. Receive data file command: \x03<count> dfA<id><host>\n
         df_cmd = f"\x03{len(payload)} dfA{job_id}{hostname}\n".encode("ascii")
         s.sendall(df_cmd)
         ack = s.recv(1)
         if ack != b"\x00":
-            raise RuntimeError(f"LPD data file cmd rejected: ack={ack!r}")
+            raise PrintRejected(f"LPD data file cmd rejected: ack={ack!r}")
             
         # Send data file bytes + 0x00
         s.sendall(payload + b"\x00")
@@ -178,7 +182,7 @@ def send_via_lpd(
         return {
             "success": True,
             "protocol": "LPD (RFC 1179)",
-            "message": f"Job dispatched to Canon printer hold queue for '{student_name}'.",
+            "message": f"LPD data acknowledged for '{student_name}'.",
             "bytes_sent": len(payload)
         }
     finally:
@@ -218,7 +222,7 @@ def send_via_raw_socket(
 
 
 def send_via_cups_cli(
-    pdf_path: str,
+    pdf_bytes: bytes,
     student_name: str,
     job_name: str,
     duplex: bool = True,
@@ -232,28 +236,18 @@ def send_via_cups_cli(
     Send job via macOS / Linux CUPS CLI (`lp`).
     Searches lpstat -v for any printer device matching target IP.
     """
-    if not printer_name and printer_ip:
-        try:
-            res = subprocess.run(["lpstat", "-v"], stdout=subprocess.PIPE, text=True, timeout=2)
-            for line in res.stdout.splitlines():
-                if printer_ip in line and "device for " in line:
-                    parts = line.split("device for ")
-                    if len(parts) > 1:
-                        printer_name = parts[1].split(":")[0].strip()
-                        break
-        except Exception:
-            pass
+    devices = subprocess.run(["lpstat", "-v"], stdout=subprocess.PIPE, text=True, env={**os.environ, "LC_ALL": "C"},
+                             timeout=3, check=True)
+    queues = []
+    for line in devices.stdout.splitlines():
+        match = re.fullmatch(r"device for ([\w.-]+): (\S+)", line)
+        if match and urlsplit(match[2]).hostname == printer_ip:
+            queues.append(match[1])
+    if not printer_name and len(queues) == 1:
+        printer_name = queues[0]
+    if printer_name not in queues:
+        raise PrintRejected("No unique matching CUPS queue")
 
-    if not printer_name:
-        try:
-            res = subprocess.run(["lpstat", "-d"], stdout=subprocess.PIPE, text=True, timeout=2)
-            for line in res.stdout.splitlines():
-                if "destination:" in line:
-                    printer_name = line.split("destination:")[1].strip()
-                    break
-        except Exception:
-            pass
-            
     if not duplex:
         sides_val = "one-sided"
     elif str(binding).lower() == "short":
@@ -261,28 +255,25 @@ def send_via_cups_cli(
     else:
         sides_val = "two-sided-long-edge"
 
-    cmd = ["lp"]
-    if printer_name:
-        cmd.extend(["-d", printer_name])
-    cmd.extend([
+    cmd = [
+        "lp", "-d", printer_name,
         "-t", job_name,
         "-U", student_name,
         "-n", str(copies),
         "-o", f"sides={sides_val}",
         "-o", f"Collate={'True' if collate else 'False'}",
-        pdf_path
-    ])
+        "-"
+    ]
     
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10)
+    proc = subprocess.run(cmd, input=pdf_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
     if proc.returncode == 0:
         return {
             "success": True,
-            "protocol": f"CUPS lp CLI ({printer_name or 'default'})",
-            "message": f"Dispatched via CUPS to '{printer_name or 'default'}' for '{student_name}': {proc.stdout.strip()}",
-            "job_id": proc.stdout.strip()
+            "protocol": "CUPS",
+            "job_id": proc.stdout.decode(errors="replace").strip()
         }
     else:
-        raise RuntimeError(f"CUPS lp error: {proc.stderr.strip()}")
+        raise PrintRejected("CUPS rejected the job")
 
 
 def build_ipp_print_request(
@@ -337,6 +328,7 @@ def build_ipp_print_request(
         sides_val = "two-sided-short-edge"
     else:
         sides_val = "two-sided-long-edge"
+    body += b"\x02"  # job-attributes-tag
     body += add_attr(0x44, "sides", sides_val)
     body += add_attr(0x21, "copies", copies)
     handling = "separate-documents-collated-copies" if collate else "separate-documents-uncollated-copies"
@@ -373,73 +365,31 @@ def send_via_ipp(
             "User-Agent": "InkYard/1.0"
         }
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        resp_data = resp.read()
-        return {
-            "success": True,
-            "protocol": "IPP (RFC 8010)",
-            "message": f"Dispatched via IPP to Canon printer for '{student_name}'.",
-            "bytes_sent": len(req_data)
-        }
+    # Redirects must never forward a document to an unconfigured device.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(req, timeout=timeout) as resp:
+        header = resp.read(8)
+        if len(header) != 8:
+            raise RuntimeError("Truncated IPP response")
+        major, minor, status, request_id = struct.unpack(">BBHI", header)
+        if major not in (1, 2) or request_id != 1:
+            raise RuntimeError("Unexpected IPP response")
+        if status > 0xff:
+            raise PrintRejected(f"IPP rejected job (0x{status:04x})")
+        return {"success": True, "protocol": "IPP", "bytes_sent": len(req_data)}
 
 
-def dispatch_print_job(
-    pdf_path: str,
-    student_name: str,
-    job_name: str,
-    duplex: bool = True,
-    copies: int = 1,
-    printer_ip: str = "192.0.2.1",
-    preferred_protocol: str = "auto",
-    binding: str = "long",
-    collate: bool = True
-) -> dict:
-    """
-    Universal print job dispatcher.
-    Tries protocols in order of reliability for the Canon printer:
-    1. LPD (Port 515) -> Proven to show author name and doc name on Canon hold queue
-    2. CUPS lp (macOS) -> Local system queue if configured
-    3. RAW Socket (Port 9100) -> Direct stream
-    4. IPP (Port 631)
-    5. Mock / Spool fallback if offline
-    """
-    with open(pdf_path, "rb") as f:
-        pdf_bytes = f.read()
-
-    errors = []
-    
-    # Explicit protocols
-    if preferred_protocol == "mock":
-        return {
-            "success": True,
-            "protocol": "MOCK (Spool Saved)",
-            "message": f"[Simulation] Job saved for '{student_name}' (Hold queue simulated).",
-            "bytes_sent": len(pdf_bytes)
-        }
-
-    # Order of attempt:
-    methods = []
-    if preferred_protocol == "lpd" or preferred_protocol == "auto":
-        methods.append(("LPD", lambda: send_via_lpd(pdf_bytes, student_name, job_name, duplex, copies, ip=printer_ip, binding=binding, collate=collate)))
-    if preferred_protocol == "cups" or (preferred_protocol == "auto" and os.path.exists("/usr/bin/lp")):
-        methods.append(("CUPS", lambda: send_via_cups_cli(pdf_path, student_name, job_name, duplex, copies, printer_ip=printer_ip, binding=binding, collate=collate)))
-    if preferred_protocol == "socket" or preferred_protocol == "auto":
-        methods.append(("RAW Socket", lambda: send_via_raw_socket(pdf_bytes, student_name, job_name, duplex, copies, ip=printer_ip, binding=binding, collate=collate)))
-    if preferred_protocol == "ipp" or preferred_protocol == "auto":
-        methods.append(("IPP", lambda: send_via_ipp(pdf_bytes, student_name, job_name, duplex, copies, ip=printer_ip, binding=binding, collate=collate)))
-
-    for name, method in methods:
-        try:
-            res = method()
-            if res.get("success"):
-                return res
-        except Exception as e:
-            errors.append(f"{name}: {str(e)}")
-
-    # If all network protocols failed, save to spool and return detailed error info
-    return {
-        "success": False,
-        "protocol": "None",
-        "message": f"Failed to reach printer at {printer_ip}. Errors: {'; '.join(errors)}",
-        "errors": errors
-    }
+def dispatch_print_job(pdf_bytes, student_name, job_name, duplex, copies, printer_ip,
+                       preferred_protocol, binding, collate):
+    """Submit once. A timeout after transmission cannot safely be retried."""
+    routes = {"lpd": send_via_lpd, "socket": send_via_raw_socket,
+              "ipp": send_via_ipp, "cups": send_via_cups_cli}
+    if preferred_protocol not in routes:
+        raise ValueError("No supported print protocol selected")
+    target = {"printer_ip" if preferred_protocol == "cups" else "ip": printer_ip}
+    return routes[preferred_protocol](pdf_bytes, student_name, job_name, duplex, copies,
+                                      binding=binding, collate=collate, **target)

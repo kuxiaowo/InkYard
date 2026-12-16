@@ -224,49 +224,13 @@ if exist "%BASE%.venv\Scripts\python.exe" (
     echo     [OK] Using system Python: !PY_EXE!
 )
 
-"!RUN_PY!" -c "import flask, fitz, PIL, reportlab, docx, pptx" >nul 2>&1
+"!RUN_PY!" -c "import flask, pypdf" >nul 2>&1
 if !errorlevel! neq 0 (
-    "!RUN_PY!" -m pip install --upgrade pip -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet >nul 2>&1
-    echo     [*] Installing requirements via domestic mirrors...
-    "!RUN_PY!" -m pip install -r "%BASE%requirements.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
-    if !errorlevel! neq 0 (
-        echo     [WARN] Tsinghua mirror failed, trying Aliyun mirror...
-        "!RUN_PY!" -m pip install -r "%BASE%requirements.txt" -i https://mirrors.aliyun.com/pypi/simple/ --trusted-host mirrors.aliyun.com --quiet
-    )
-    if !errorlevel! neq 0 (
-        echo     [WARN] Domestic mirrors failed, trying default PyPI...
-        "!RUN_PY!" -m pip install -r "%BASE%requirements.txt" --quiet
-    )
-    "!RUN_PY!" -c "import flask, fitz, PIL" >nul 2>&1
-    if !errorlevel! neq 0 (
-        echo     [*] Installing essential core packages (Flask, PyMuPDF, Pillow, ReportLab)...
-        "!RUN_PY!" -m pip install flask pymupdf Pillow reportlab python-docx python-pptx requests -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
-    )
+    "!RUN_PY!" -m pip install -r "%BASE%requirements.txt"
+    if !errorlevel! neq 0 exit /b 1
 )
-
-"!RUN_PY!" -c "import flask, fitz, PIL" >nul 2>&1
-set "DEP_CODE=!errorlevel!"
-if !DEP_CODE! neq 0 (
-    echo     [ERROR] Core dependencies failed to load (exit code: !DEP_CODE!).
-    >> "%LOG%" echo [4/6] ERROR - dependency check failed with code !DEP_CODE!
-    pause
-    exit /b 1
-)
-
-REM Probe OpenCV/NumPy separately to guard against AVX2 Illegal Instruction crash on older Seewo CPUs
-"!RUN_PY!" -c "import numpy as np, cv2; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-if !errorlevel! neq 0 (
-    echo     [WARN] OpenCV/NumPy native probe failed on this CPU. Installing compatible wheels...
-    set "INKYARD_REPAIR_ATTEMPTED=1"
-    "!RUN_PY!" -m pip install --upgrade "numpy>=1.24.0,<2.0.0" "opencv-python-headless==4.8.1.78" -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn --quiet
-    "!RUN_PY!" -c "import numpy as np, cv2; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-    if !errorlevel! neq 0 (
-        echo     [INFO] Enabling pure-Pillow compatibility fallback (INKYARD_SKIP_CV2=1).
-        set "INKYARD_SKIP_CV2=1"
-        "!RUN_PY!" -c "import numpy as np; _ = np.array([1.0], dtype=np.float32) * 4.0" >nul 2>&1
-        if !errorlevel! neq 0 set "INKYARD_SKIP_NUMPY=1"
-    )
-)
+"!RUN_PY!" "%BASE%setup_runtime.py"
+if !errorlevel! neq 0 exit /b 1
 
 echo     [OK] Dependencies verified!
 >> "%LOG%" echo [4/6] dependencies ok

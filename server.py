@@ -1,335 +1,75 @@
-"""
-InkYard - Local Web Print Server
-Universal, zero-install print portal for Mac, Windows, iPad, iPhone, and Android.
-Delivers Apple-style minimalist UI, OpenCV ink-saving engine, and direct Canon printer dispatch.
-"""
-
-import os
-import sys
-
-# Reconfigure stdout/stderr immediately with errors="replace" and line_buffering=True
-# so Windows GBK consoles never raise UnicodeEncodeError or buffer output before a native crash.
-try:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
-    if hasattr(sys.stderr, "reconfigure"):
-        sys.stderr.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
-except Exception:
-    pass
-
-print(
-    f"[InkYard] Bootstrapping server... (Python {sys.version.split()[0]} on {sys.platform})",
-    flush=True
-)
-
+"""Serve InkYard's browser engine and relay finished PDFs to one configured printer."""
+import hashlib
+import hmac
 import io
+import ipaddress
 import json
-import uuid
-import socket
-import logging
-import subprocess
-import threading
-import webbrowser
+import math
+import os
 from pathlib import Path
+import re
+import socket
+import sys
+import threading
+import time
+from urllib.parse import unquote
+import webbrowser
 
-# Ensure current dir is in Python path
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory
+from pypdf import PdfReader
+
+from core import telemetry
+from core.printer_dispatcher import PrintRejected, check_printer_connectivity, dispatch_print_job
+from setup_runtime import LOCK, prepare
+
 BASE_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(BASE_DIR))
-
-
-def _get_probe_cache_key() -> str:
-    """Build a cache key from Python executable, version, host, and native package mtimes without importing them."""
-    import importlib.util
-    import platform
-
-    parts = [sys.executable, sys.version, platform.node()]
-    for mod_name in ("numpy", "PIL", "fitz", "cv2"):
-        try:
-            spec = importlib.util.find_spec(mod_name)
-            if spec and spec.origin:
-                p = Path(spec.origin)
-                mtime = int(p.stat().st_mtime) if p.exists() else 0
-                parts.append(f"{mod_name}:{mtime}")
-            else:
-                parts.append(f"{mod_name}:missing")
-        except Exception:
-            parts.append(f"{mod_name}:err")
-    return "|".join(parts)
-
-
-def _probe_native_modules(force: bool = False) -> dict:
-    """
-    Lightweight subprocess probe for native C-extensions (numpy, PIL, fitz, cv2).
-    Prevents Windows hardware SEH crashes (0xC000001D Illegal Instruction AVX2 or
-    0xC0000005 Access Violation) from silently killing the main server process with 0 output.
-    Caches probe state in logs/.native_probe_ok keyed by executable, version, host, and package mtimes.
-    """
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            # SEM_FAILCRITICALERRORS (0x0001) | SEM_NOGPFAULTERRORBOX (0x0002) | SEM_NOOPENFILEERRORBOX (0x8000)
-            # Suppresses Windows "python.exe has stopped working" modal dialog in child probe processes.
-            ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
-        except Exception:
-            pass
-
-    results = {"numpy": True, "PIL": True, "fitz": True, "cv2": True}
-    if not force:
-        if os.environ.get("INKYARD_SKIP_NUMPY") == "1":
-            results["numpy"] = False
-            results["cv2"] = False
-            os.environ["INKYARD_SKIP_CV2"] = "1"
-        elif os.environ.get("INKYARD_SKIP_CV2") == "1":
-            results["cv2"] = False
-
-        if os.environ.get("WERKZEUG_RUN_MAIN") == "true" or os.environ.get("INKYARD_SKIP_PROBE") == "1":
-            return results
-
-    cache_dir = BASE_DIR / "logs"
-    cache_file = cache_dir / ".native_probe_ok"
-    cache_key = _get_probe_cache_key()
-
-    if not force and cache_file.exists():
-        try:
-            cached = json.loads(cache_file.read_text(encoding="utf-8"))
-            if cached.get("key") == cache_key and isinstance(cached.get("results"), dict):
-                saved_res = cached["results"]
-                if not saved_res.get("numpy", True) or os.environ.get("INKYARD_SKIP_NUMPY") == "1":
-                    saved_res["numpy"] = False
-                    saved_res["cv2"] = False
-                    os.environ["INKYARD_SKIP_NUMPY"] = "1"
-                    os.environ["INKYARD_SKIP_CV2"] = "1"
-                elif not saved_res.get("cv2", True) or os.environ.get("INKYARD_SKIP_CV2") == "1":
-                    saved_res["cv2"] = False
-                    os.environ["INKYARD_SKIP_CV2"] = "1"
-                if saved_res.get("PIL", True) and saved_res.get("fitz", True):
-                    return saved_res
-        except Exception:
-            pass
-
-    # Fast batch check when not forced and no modules are pre-skipped
-    if not force and results["numpy"] and results["cv2"]:
-        try:
-            batch_cmd = (
-                "import warnings; warnings.simplefilter('ignore'); "
-                "import numpy as np, PIL.Image, fitz, cv2; "
-                "_ = np.array([1.0], dtype=np.float32) * 4.0"
-            )
-            res = subprocess.run(
-                [sys.executable, "-c", batch_cmd],
-                capture_output=True,
-                timeout=10
-            )
-            if res.returncode == 0:
-                try:
-                    cache_dir.mkdir(parents=True, exist_ok=True)
-                    cache_file.write_text(
-                        json.dumps({"key": cache_key, "results": results}),
-                        encoding="utf-8"
-                    )
-                except Exception:
-                    pass
-                return results
-        except Exception:
-            pass
-
-    # Individual module probing to isolate any crashing C extension
-    probes = [
-        ("numpy", "import numpy as np; _ = np.array([1.0], dtype=np.float32) * 4.0", "INKYARD_SKIP_NUMPY"),
-        ("PIL", "from PIL import Image, ImageOps, ImageFilter", None),
-        ("fitz", "import warnings; warnings.simplefilter('ignore'); import fitz", None),
-        ("cv2", "import cv2", "INKYARD_SKIP_CV2"),
-    ]
-
-    crashed_modules = []
-    failure_codes = {}
-    for mod_name, stmt, skip_env in probes:
-        if not force and not results.get(mod_name, True):
-            continue
-        try:
-            res = subprocess.run(
-                [sys.executable, "-c", stmt],
-                capture_output=True,
-                timeout=10
-            )
-            rc = res.returncode
-        except Exception as e:
-            rc = -1
-            print(f"[InkYard] [WARN] Subprocess probe for '{mod_name}' timed out or failed: {e}", flush=True)
-
-        if rc != 0:
-            results[mod_name] = False
-            failure_codes[mod_name] = rc
-            unsigned_rc = rc & 0xFFFFFFFF
-            hex_code = f"0x{unsigned_rc:08X}"
-            reason = "ImportError / Module missing"
-            if unsigned_rc == 0xC000001D:
-                reason = "Illegal Instruction (AVX2/SIMD CPU instruction unsupported on this PC)"
-            elif unsigned_rc == 0xC0000005:
-                reason = "Access Violation (Native C-extension DLL crash)"
-            elif unsigned_rc == 0xC0000135:
-                reason = "DLL Not Found (Missing Visual C++ Redistributable runtime)"
-            elif rc < 0 or rc > 128:
-                reason = "Native C-extension hardware/SEH crash"
-
-            print(
-                f"[InkYard] [WARN] Native module '{mod_name}' failed health probe "
-                f"(exit={rc}, code={hex_code}: {reason}).",
-                flush=True
-            )
-            if skip_env:
-                os.environ[skip_env] = "1"
-            crashed_modules.append((mod_name, stmt, skip_env))
-
-    # Optional auto-repair on Windows when a native extension crashes due to an incompatible wheel
-    if (
-        crashed_modules
-        and sys.platform == "win32"
-        and os.environ.get("INKYARD_AUTO_REPAIR", "1") != "0"
-        and os.environ.get("INKYARD_REPAIR_ATTEMPTED") != "1"
-    ):
-        os.environ["INKYARD_REPAIR_ATTEMPTED"] = "1"
-        repair_pkgs = []
-        crashed_names = {m[0] for m in crashed_modules}
-        if "numpy" in crashed_names or "cv2" in crashed_names:
-            if sys.version_info[:2] < (3, 13):
-                repair_pkgs.extend(["numpy>=1.24.0,<2.0.0", "opencv-python-headless==4.8.1.78"])
-            else:
-                repair_pkgs.extend(["numpy>=2.0.0", "opencv-python-headless>=4.10.0"])
-        if "PIL" in crashed_names:
-            repair_pkgs.append("Pillow>=10.0.0")
-        if "fitz" in crashed_names:
-            repair_pkgs.append("pymupdf>=1.23.0")
-
-        if repair_pkgs:
-            print(
-                f"[InkYard] [*] Attempting automatic wheel repair for classroom CPU ({', '.join(repair_pkgs)})...",
-                flush=True
-            )
-            try:
-                repair_cmd = [
-                    sys.executable, "-m", "pip", "install",
-                    "--upgrade", "--force-reinstall",
-                    *repair_pkgs,
-                    "-i", "https://pypi.tuna.tsinghua.edu.cn/simple",
-                    "--trusted-host", "pypi.tuna.tsinghua.edu.cn",
-                    "--quiet"
-                ]
-                subprocess.run(repair_cmd, capture_output=True, timeout=120)
-                for mod_name, stmt, skip_env in crashed_modules:
-                    recheck = subprocess.run([sys.executable, "-c", stmt], capture_output=True, timeout=10)
-                    if recheck.returncode == 0:
-                        print(f"[InkYard] [OK] Repaired native module '{mod_name}'!", flush=True)
-                        results[mod_name] = True
-                        failure_codes.pop(mod_name, None)
-                        if skip_env:
-                            os.environ.pop(skip_env, None)
-                    elif skip_env:
-                        print(
-                            f"[InkYard] [INFO] Using pure-Pillow compatibility fallback for '{mod_name}'.",
-                            flush=True
-                        )
-            except Exception as e:
-                print(f"[InkYard] [INFO] Auto-repair skipped ({e}); continuing with pure-Pillow fallback.", flush=True)
-
-    if not results.get("numpy", True):
-        results["cv2"] = False
-        os.environ["INKYARD_SKIP_CV2"] = "1"
-
-    # Cache probe outcome whenever mandatory modules (PIL, fitz) are healthy
-    # so subsequent startups on older CPUs skip redundant crash probes and pip repair attempts.
-    if not force and results.get("PIL", False) and results.get("fitz", False):
-        try:
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(
-                json.dumps({"key": _get_probe_cache_key(), "results": results}),
-                encoding="utf-8"
-            )
-        except Exception:
-            pass
-
-    return results
-
-
-# Defensive import wrapper so double-clicking server.py on Windows never flashes closed
-try:
-    from flask import Flask, request, jsonify, render_template, send_file, url_for
-except ImportError as e:
-    print("\n" + "=" * 65, flush=True)
-    print("  [ERROR] Python 依赖库未安装或不完整 / Missing required libraries!", flush=True)
-    print(f"  详细错误: {e}", flush=True)
-    print("-----------------------------------------------------------------", flush=True)
-    print("  请在当前目录下打开 CMD / PowerShell 运行以下命令安装依赖：", flush=True)
-    print("  python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple", flush=True)
-    print("=" * 65 + "\n", flush=True)
-    try:
-        input("按任意键退出 / Press Enter to exit...")
-    except Exception:
-        pass
-    sys.exit(1)
-
-# Probe C extensions before importing core.* modules
-_NATIVE_PROBE_RESULTS = _probe_native_modules()
-
-if not (_NATIVE_PROBE_RESULTS.get("PIL", True) and _NATIVE_PROBE_RESULTS.get("fitz", True)):
-    print("\n" + "=" * 65, flush=True)
-    print("  [ERROR] 核心 PDF/图像引擎 (PyMuPDF / Pillow) 未能加载或发生硬件指令冲突!", flush=True)
-    print("  [FIX]   请在当前目录下打开 CMD 运行以下命令修复依赖：", flush=True)
-    print("  python -m pip install --upgrade --force-reinstall pymupdf Pillow -i https://pypi.tuna.tsinghua.edu.cn/simple", flush=True)
-    print("=" * 65 + "\n", flush=True)
-    try:
-        input("按任意键退出 / Press Enter to exit...")
-    except Exception:
-        pass
-    sys.exit(1)
-
-try:
-    from core.converter import convert_to_pdf
-    from core.ink_saver import generate_page_preview, process_pdf_document
-    from core.printer_dispatcher import check_printer_connectivity, dispatch_print_job
-    from core.telemetry import log_print_job, get_telemetry_stats, get_student_ads, add_student_ad, ensure_telemetry_setup
-except ImportError as e:
-    print("\n" + "=" * 65, flush=True)
-    print("  [ERROR] 缺少核心图像/PDF处理库 (PyMuPDF / Pillow)!", flush=True)
-    print(f"  详细错误: {e}", flush=True)
-    print("-----------------------------------------------------------------", flush=True)
-    print("  请运行: python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple", flush=True)
-    print("=" * 65 + "\n", flush=True)
-    try:
-        input("按任意键退出 / Press Enter to exit...")
-    except Exception:
-        pass
-    sys.exit(1)
-
-app = Flask(
-    __name__,
-    template_folder=str(BASE_DIR / "templates"),
-    static_folder=str(BASE_DIR / "static")
+app = Flask(__name__)
+app.config.update(
+    MAX_CONTENT_LENGTH=100 * 1024 * 1024,
+    DATABASE=BASE_DIR / "logs" / "jobs.sqlite3",
+    PRINTER_IP=os.getenv("INKYARD_PRINTER_IP", "").strip(),
+    PROTOCOL=os.getenv("INKYARD_PROTOCOL", "auto"),
+    TOKENS=tuple(t.strip() for t in os.getenv("INKYARD_PRINT_TOKENS", "").split(",") if t.strip()),
+    DAILY_SHEETS=int(os.getenv("INKYARD_DAILY_SHEETS", "100")),
 )
-app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB max upload
-SPOOL_DIR = BASE_DIR / "spool"
-SPOOL_DIR.mkdir(parents=True, exist_ok=True)
-ensure_telemetry_setup()
+if any(not key.isascii() or not key.isprintable() for key in app.config["TOKENS"]):
+    raise ValueError("Print access codes must be printable ASCII")
+if app.config["PRINTER_IP"]:
+    ipaddress.IPv4Address(app.config["PRINTER_IP"])
+if app.config["PROTOCOL"] not in ("auto", "lpd", "ipp", "cups", "socket"):
+    raise ValueError("Unknown INKYARD_PROTOCOL")
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+_status_lock = threading.Lock()
+_status_cache = {}
+_relay_slots = threading.BoundedSemaphore(2)
 
 
-def parse_bool(val, default: bool = False) -> bool:
-    """Robust parser for booleans from JSON / query strings."""
-    if val is None:
-        return default
-    if isinstance(val, bool):
-        return val
-    if isinstance(val, (int, float)):
-        return val != 0
-    if isinstance(val, str):
-        s = val.strip().lower()
-        if s in ("true", "1", "yes", "on"):
-            return True
-        if s in ("false", "0", "no", "off", ""):
-            return False
-    return bool(val)
+def authorize():
+    value = request.headers.get("Authorization", "")
+    if not value.startswith("Bearer ") or not value.isascii():
+        abort(401)
+    token = value[7:]
+    if not any(hmac.compare_digest(token, key) for key in app.config["TOKENS"]):
+        abort(403)
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@app.get("/engine/<name>")
+def engine(name):
+    if name == "office":
+        return jsonify([f for f, item in LOCK.items() if "files.pythonhosted.org" in item["url"]])
+    if name not in ("ink_saver.py", "converter.py", "browser_engine.py"):
+        abort(404)
+    return send_from_directory(BASE_DIR / "core", name, mimetype="text/plain")
+
+
+@app.after_request
+def caching(response):
+    if request.path.startswith("/static/runtime/"):
+        response.headers["Cache-Control"] = "public, max-age=86400"
+    elif request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def is_valid_lan_ip(ip: str) -> bool:
@@ -428,400 +168,149 @@ def get_local_ip(target_hint: str = "192.0.2.1") -> str:
     return "127.0.0.1"
 
 
+def portal_info():
+    port = request.environ.get("SERVER_PORT", "5000")
+    public_url = os.getenv("INKYARD_PORTAL_URL", "").rstrip("/")
+    ip = get_local_ip(app.config["PRINTER_IP"] or "192.0.2.1") if not public_url else None
+    return {"local_ip": ip, "port": port,
+            "portal_url": public_url or f"http://{ip}:{port}",
+            "localhost_url": f"http://localhost:{port}"}
 
 
-@app.route("/")
+@app.get("/")
 def index():
-    """Render Apple-minimalist student print dashboard."""
-    local_ip = get_local_ip()
-    host_header = request.host or ""
-    if ":" in host_header:
-        port = host_header.split(":")[1]
-    else:
-        port = request.environ.get("SERVER_PORT", os.environ.get("PORT", 5000))
-    return render_template("index.html", local_ip=local_ip, port=port)
+    return render_template("index.html", **portal_info())
 
 
-@app.route("/api/network_info", methods=["GET"])
+@app.get("/api/network_info")
 def network_info():
-    """Return local IP and network portal access URL for mobile/iPad devices."""
-    local_ip = get_local_ip()
-    host_header = request.host or ""
-    if ":" in host_header:
-        port = host_header.split(":")[1]
-    else:
-        port = request.environ.get("SERVER_PORT", os.environ.get("PORT", 5000))
-    return jsonify({
-        "local_ip": local_ip,
-        "port": port,
-        "portal_url": f"http://{local_ip}:{port}",
-        "localhost_url": f"http://localhost:{port}"
-    })
+    return jsonify(portal_info())
 
 
-@app.route("/api/printer_status", methods=["GET"])
 def printer_status():
-    """Check connectivity to printer (defaults to 192.0.2.1)."""
-    ip = request.args.get("ip", "192.0.2.1").strip()
-    status = check_printer_connectivity(ip=ip)
-    return jsonify(status)
+    ip = app.config["PRINTER_IP"]
+    if not ip:
+        return {"online": False, "ip": "", "recommended_protocol": None}
+    with _status_lock:
+        if _status_cache.get("ip") != ip or time.monotonic() >= _status_cache["until"]:
+            status = check_printer_connectivity(ip)
+            _status_cache.update(ip=ip, until=time.monotonic() + 15, status=status)
+        return _status_cache["status"]
 
 
-@app.route("/api/stats", methods=["GET"])
-def telemetry_stats():
-    """Return aggregated paper, ink, and tree savings."""
-    stats = get_telemetry_stats()
-    return jsonify(stats)
+@app.get("/api/printer_status")
+def status_endpoint():
+    status = printer_status()
+    port = {"lpd": "515", "ipp": "631", "socket": "9100"}.get(app.config["PROTOCOL"])
+    online = status["ports"].get(port, False) if port and status["ip"] else status["online"]
+    return jsonify(ip=status["ip"], online=online, enabled=bool(status["ip"] and app.config["TOKENS"]))
+
+
+@app.get("/api/stats")
+def stats_endpoint():
+    return jsonify(telemetry.stats(app.config["DATABASE"]))
 
 
 @app.route("/api/ads", methods=["GET", "POST"])
 def ads_endpoint():
-    """Get active student ads or submit a new one."""
-    if request.method == "POST":
-        data = request.get_json() or {}
-        title = data.get("title", "").strip()
-        tagline = data.get("tagline", "").strip()
-        desc = data.get("desc", "").strip()
-        contact = data.get("contact", "").strip()
-        badge = data.get("badge", "Student Club").strip()
-        if not title:
-            return jsonify({"error": "Title is required"}), 400
-        new_ad = add_student_ad(title, tagline, desc, contact, badge)
-        return jsonify(new_ad)
-    return jsonify(get_student_ads())
+    db = app.config["DATABASE"]
+    if request.method == "GET":
+        return jsonify(telemetry.notices(db))
+    authorize()
+    if not request.content_length or request.content_length > 8192:
+        abort(413)
+    data = request.get_json()
+    if not isinstance(data, dict):
+        abort(400)
+    item = {key: str(data.get(key, "")).strip()[:size] for key, size in
+            (("title", 60), ("tagline", 80), ("desc", 200), ("contact", 50), ("badge", 20))}
+    if not item["title"]:
+        abort(400)
+    return jsonify(telemetry.notices(db, item))
 
 
-@app.route("/api/upload", methods=["POST"])
-def upload_file():
-    """
-    Handle document upload (single or multiple files).
-    Accepts: PDF, DOCX, PPTX, PAGES, PNG, JPG, WEBP, TXT.
-    Converts documents to PDF and generates first page preview.
-    """
-    file_objs = request.files.getlist("files") or request.files.getlist("file")
-    if not file_objs or not file_objs[0] or not file_objs[0].filename:
-        return jsonify({"error": "No file uploaded"}), 400
-
-    docs = []
-    import fitz
-
-    for uploaded in file_objs:
-        if not uploaded or not uploaded.filename:
-            continue
-        orig_filename = uploaded.filename
-        doc_id = str(uuid.uuid4())[:12]
-        ext = Path(orig_filename).suffix.lower()
-
-        saved_input_path = SPOOL_DIR / f"{doc_id}_orig{ext}"
-        uploaded.save(str(saved_input_path))
-
-        converted_pdf_path = SPOOL_DIR / f"{doc_id}_converted.pdf"
-
-        try:
-            convert_to_pdf(str(saved_input_path), str(converted_pdf_path))
-        except Exception as e:
-            app.logger.error(f"Conversion error for {orig_filename}: {e}")
-            return jsonify({"error": f"Failed to convert {orig_filename} to PDF: {str(e)}"}), 422
-
-        # Get page count & file size
-        try:
-            doc = fitz.open(str(converted_pdf_path))
-            total_pages = len(doc)
-            doc.close()
-        except Exception as e:
-            return jsonify({"error": f"Invalid PDF output: {e}"}), 422
-
-        file_size_bytes = os.path.getsize(str(converted_pdf_path))
-        if file_size_bytes > 1024 * 1024:
-            size_str = f"{file_size_bytes / (1024 * 1024):.1f} MB"
-        else:
-            size_str = f"{max(1, file_size_bytes // 1024)} KB"
-
-        # Generate initial preview with default eco mode
-        preview_data = generate_page_preview(str(converted_pdf_path), page_num=0, mode="eco")
-
-        docs.append({
-            "doc_id": doc_id,
-            "filename": orig_filename,
-            "clean_title": Path(orig_filename).stem,
-            "total_pages": total_pages,
-            "file_size": size_str,
-            "preview": preview_data
-        })
-
-    if not docs:
-        return jsonify({"error": "No valid documents processed"}), 400
-
-    primary = docs[0]
-    return jsonify({
-        "success": True,
-        "doc_id": primary["doc_id"],
-        "filename": primary["filename"],
-        "clean_title": primary["clean_title"],
-        "total_pages": primary["total_pages"],
-        "file_size": primary["file_size"],
-        "preview": primary["preview"],
-        "docs": docs
-    })
+def validate_job(data, pdf):
+    if not isinstance(data, dict) or set(data) != {
+        "job_id", "student_name", "job_name", "duplex", "collate", "binding",
+        "copies", "nup", "pages", "saving",
+    }:
+        raise ValueError
+    if not re.fullmatch("[a-f0-9]{32}", data["job_id"]):
+        raise ValueError
+    for key in ("student_name", "job_name"):
+        value = data[key]
+        if (not isinstance(value, str) or not value.strip() or len(value.encode()) > 160
+                or not value.isprintable() or '"' in value or "\\" in value):
+            raise ValueError
+    if (type(data["pages"]) is not int or not 1 <= data["pages"] <= 500
+            or type(data["copies"]) is not int or not 1 <= data["copies"] <= 50
+            or type(data["nup"]) is not int or data["nup"] not in (1, 2, 4)
+            or data["binding"] not in ("long", "short")
+            or type(data["duplex"]) is not bool or type(data["collate"]) is not bool
+            or type(data["saving"]) not in (int, float) or not 0 <= data["saving"] <= 100):
+        raise ValueError
+    if not pdf.startswith(b"%PDF-") or not pdf.rstrip().endswith(b"%%EOF"):
+        raise ValueError
+    # Verify the number of imposed sides for quota accounting. Never render on the host.
+    reader = PdfReader(io.BytesIO(pdf), strict=True)
+    if reader.is_encrypted or len(reader.pages) != math.ceil(data["pages"] / data["nup"]):
+        raise ValueError
+    return math.ceil(len(reader.pages) / (2 if data["duplex"] else 1)) * data["copies"]
 
 
-@app.route("/api/thumbnail/<doc_id>/<int:page>", methods=["GET"])
-def get_page_thumbnail(doc_id, page):
-    """
-    Renders high-speed thumbnail of a specific page for the Apple-style sidebar gallery.
-    """
-    pdf_path = SPOOL_DIR / f"{doc_id}_converted.pdf"
-    if not pdf_path.exists():
-        return jsonify({"error": "Document not found or expired"}), 404
-
-    import fitz
+@app.post("/api/print")
+def relay():
+    owner = authorize()
+    if not app.config["PRINTER_IP"]:
+        return jsonify(error="Printing is not configured."), 503
+    if request.mimetype != "application/pdf" or not request.content_length:
+        abort(415)
+    if not _relay_slots.acquire(blocking=False):
+        return jsonify(error="Printer busy. Try again later."), 503
     try:
-        doc = fitz.open(str(pdf_path))
-        if page < 1 or page > len(doc):
-            doc.close()
-            return jsonify({"error": "Page out of range"}), 400
-        p = doc[page - 1]
-        rect = p.rect
-        scale = 260.0 / max(rect.width, rect.height, 1)
-        pix = p.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-        img_bytes = pix.tobytes("jpeg")
-        doc.close()
-        response = send_file(io.BytesIO(img_bytes), mimetype="image/jpeg")
-        response.headers["Cache-Control"] = "public, max-age=3600"
-        return response
-    except Exception as e:
-        app.logger.error(f"Thumbnail error: {e}")
-        return jsonify({"error": str(e)}), 500
+        return submit(owner, request.get_data(cache=False))
+    finally:
+        _relay_slots.release()
 
 
-@app.route("/api/preview", methods=["POST"])
-def preview_page():
-    """
-    Generate instant before/after preview for a specific page and ink-saving mode.
-    Supports inverse color.
-    """
-    data = request.get_json() or {}
-    doc_id = data.get("doc_id")
-    page_num = int(data.get("page", 1)) - 1
-    mode = data.get("mode", "eco")
-    invert_color = parse_bool(data.get("invert_color", False))
-
-    pdf_path = SPOOL_DIR / f"{doc_id}_converted.pdf"
-    if not pdf_path.exists():
-        return jsonify({"error": "Document not found or expired"}), 404
-
+def submit(owner, pdf):
     try:
-        preview = generate_page_preview(str(pdf_path), page_num=page_num, mode=mode, invert_color=invert_color)
-        return jsonify(preview)
-    except Exception as e:
-        app.logger.error(f"Preview error: {e}")
-        return jsonify({"error": str(e)}), 500
+        data = json.loads(unquote(request.headers["X-InkYard-Job"]))
+        sheets = validate_job(data, pdf)
+    except Exception:
+        return jsonify(error="Check the PDF, title, name and print settings."), 400
+    protocol = app.config["PROTOCOL"]
+    if protocol == "auto":
+        protocol = printer_status()["recommended_protocol"]
+        if not protocol:
+            return jsonify(error="No printer port is available."), 503
 
-
-@app.route("/api/print", methods=["POST"])
-def print_document():
-    """
-    Process document with selected ink mode, page range, duplex, binding edge,
-    collate, color inversion, and N-up layout, then dispatch directly to printer.
-    """
-    data = request.get_json() or {}
-    doc_id = data.get("doc_id")
-    student_name = (data.get("student_name") or "Student").strip()
-    job_name = (data.get("job_name") or "Document.pdf").strip()
-    ink_mode = data.get("ink_mode", "eco")
-    page_range = data.get("page_range", "all")
-    duplex = parse_bool(data.get("duplex", True), default=True)  # Default is Duplex ON
-    copies = max(1, min(int(data.get("copies", 1)), 50))
-    printer_ip = (data.get("printer_ip") or "192.0.2.1").strip()
-    protocol = data.get("protocol", "auto")
-    binding = (data.get("binding") or "long").strip().lower()
-    collate = parse_bool(data.get("collate", True), default=True)
-    invert_color = parse_bool(data.get("invert_color", False), default=False)
-    nup = int(data.get("nup", 1))
-
-    input_pdf = SPOOL_DIR / f"{doc_id}_converted.pdf"
-    if not input_pdf.exists():
-        return jsonify({"error": "Document not found"}), 404
-
-    output_pdf = SPOOL_DIR / f"{doc_id}_{ink_mode}_print.pdf"
-
-    # 1. Process PDF with selected ink-saving mode & layout
+    job_id = data["job_id"]
+    db = app.config["DATABASE"]
+    pages = data["pages"] * data["copies"]
+    problem = telemetry.reserve(db, job_id, owner, app.config["DAILY_SHEETS"],
+                                pages, sheets, data["duplex"], pages * .05 * data["saving"] / 100)
+    if problem == "duplicate":
+        return jsonify(error="Already submitted. Check the printer queue before retrying."), 409
+    if problem == "quota":
+        return jsonify(error="Daily sheet limit exceeded."), 429
+    options = {key: data[key] for key in
+               ("student_name", "job_name", "duplex", "copies", "binding", "collate")}
     try:
-        process_res = process_pdf_document(
-            str(input_pdf),
-            str(output_pdf),
-            mode=ink_mode,
-            page_range_str=page_range,
-            dpi=180,
-            invert_color=invert_color,
-            nup=nup
-        )
-    except Exception as e:
-        app.logger.error(f"Processing error: {e}")
-        return jsonify({"error": f"Ink processing failed: {str(e)}"}), 500
-
-    # 2. Dispatch to printer
-    dispatch_res = dispatch_print_job(
-        str(output_pdf),
-        student_name=student_name,
-        job_name=job_name,
-        duplex=duplex,
-        copies=copies,
-        printer_ip=printer_ip,
-        preferred_protocol=protocol,
-        binding=binding,
-        collate=collate
-    )
-
-    # 3. Telemetry log
-    status_label = "Sent to Hold Queue" if dispatch_res.get("success") else "Failed / Spooled"
-    log_info = log_print_job(
-        student_name=student_name,
-        job_name=job_name,
-        file_type=Path(job_name).suffix.replace(".", "") or "pdf",
-        total_pages=process_res["input_pages"],
-        printed_pages=process_res["printed_pages"],
-        duplex=duplex,
-        ink_mode=ink_mode,
-        ink_saved_pct=process_res["avg_ink_saved_pct"],
-        est_ink_saved_ml=process_res["est_ink_saved_ml"],
-        status=status_label
-    )
-
-    return jsonify({
-        "success": dispatch_res.get("success", False),
-        "dispatch": dispatch_res,
-        "metrics": process_res,
-        "log": log_info,
-        "student_name": student_name,
-        "job_name": job_name,
-        "duplex": duplex,
-        "binding": binding,
-        "collate": collate,
-        "nup": nup,
-        "invert_color": invert_color,
-        "hold_queue_tip": f"Go to Canon printer screen ({printer_ip}), find '{student_name}', and press Start to release your print."
-    })
-
-
-@app.route("/api/batch_print", methods=["POST"])
-def batch_print():
-    """
-    Print multiple documents in a single queue request.
-    """
-    data = request.get_json() or {}
-    jobs = data.get("jobs", [])
-    if not jobs:
-        return jsonify({"error": "No print jobs specified"}), 400
-
-    results = []
-    for item in jobs:
-        doc_id = item.get("doc_id")
-        student_name = (item.get("student_name") or "Student").strip()
-        job_name = (item.get("job_name") or "Document.pdf").strip()
-        ink_mode = item.get("ink_mode", "eco")
-        page_range = item.get("page_range", "all")
-        duplex = parse_bool(item.get("duplex", True), default=True)
-        copies = max(1, min(int(item.get("copies", 1)), 50))
-        printer_ip = (item.get("printer_ip") or "192.0.2.1").strip()
-        protocol = item.get("protocol", "auto")
-        binding = (item.get("binding") or "long").strip().lower()
-        collate = parse_bool(item.get("collate", True), default=True)
-        invert_color = parse_bool(item.get("invert_color", False), default=False)
-        nup = int(item.get("nup", 1))
-
-        input_pdf = SPOOL_DIR / f"{doc_id}_converted.pdf"
-        if not input_pdf.exists():
-            results.append({"doc_id": doc_id, "success": False, "error": "Document not found"})
-            continue
-
-        output_pdf = SPOOL_DIR / f"{doc_id}_{ink_mode}_batch_print.pdf"
-        try:
-            process_res = process_pdf_document(
-                str(input_pdf),
-                str(output_pdf),
-                mode=ink_mode,
-                page_range_str=page_range,
-                dpi=180,
-                invert_color=invert_color,
-                nup=nup
-            )
-            dispatch_res = dispatch_print_job(
-                str(output_pdf),
-                student_name=student_name,
-                job_name=job_name,
-                duplex=duplex,
-                copies=copies,
-                printer_ip=printer_ip,
-                preferred_protocol=protocol,
-                binding=binding,
-                collate=collate
-            )
-            log_print_job(
-                student_name=student_name,
-                job_name=job_name,
-                file_type=Path(job_name).suffix.replace(".", "") or "pdf",
-                total_pages=process_res["input_pages"],
-                printed_pages=process_res["printed_pages"],
-                duplex=duplex,
-                ink_mode=ink_mode,
-                ink_saved_pct=process_res["avg_ink_saved_pct"],
-                est_ink_saved_ml=process_res["est_ink_saved_ml"],
-                status="Sent to Hold Queue" if dispatch_res.get("success") else "Failed / Spooled"
-            )
-            results.append({
-                "doc_id": doc_id,
-                "job_name": job_name,
-                "success": dispatch_res.get("success", False),
-                "dispatch": dispatch_res,
-                "metrics": process_res
-            })
-        except Exception as e:
-            results.append({"doc_id": doc_id, "success": False, "error": str(e)})
-
-    return jsonify({
-        "success": all(r.get("success", False) for r in results),
-        "total_jobs": len(jobs),
-        "results": results
-    })
-
-
-@app.route("/api/download", methods=["POST"])
-def download_document():
-    """
-    Process PDF with ink-saver engine and return directly as a downloadable file.
-    """
-    data = request.get_json() or {}
-    doc_id = data.get("doc_id")
-    ink_mode = data.get("ink_mode", "eco")
-    page_range = data.get("page_range", "all")
-    clean_name = data.get("clean_name", "document")
-    invert_color = parse_bool(data.get("invert_color", False), default=False)
-    nup = int(data.get("nup", 1))
-
-    input_pdf = SPOOL_DIR / f"{doc_id}_converted.pdf"
-    if not input_pdf.exists():
-        return jsonify({"error": "Document not found"}), 404
-
-    output_pdf = SPOOL_DIR / f"{doc_id}_{ink_mode}_download.pdf"
-
-    process_pdf_document(
-        str(input_pdf),
-        str(output_pdf),
-        mode=ink_mode,
-        page_range_str=page_range,
-        dpi=180,
-        invert_color=invert_color,
-        nup=nup
-    )
-
-    download_filename = f"{clean_name}_{ink_mode}_inkyard.pdf"
-    return send_file(
-        str(output_pdf),
-        as_attachment=True,
-        download_name=download_filename,
-        mimetype="application/pdf"
-    )
+        result = dispatch_print_job(pdf, printer_ip=app.config["PRINTER_IP"],
+                                    preferred_protocol=protocol, **options)
+    except PrintRejected:
+        result = {"success": False}
+    except Exception as exc:
+        # An interruption may occur after acceptance. Do not submit to a second route.
+        app.logger.warning("Dispatch interrupted (%s)", type(exc).__name__)
+        telemetry.finish(db, job_id, "unknown")
+        return jsonify(error="Delivery uncertain. Check the printer queue before retrying."), 502
+    if not result.get("success"):
+        telemetry.finish(db, job_id, "failed")
+        return jsonify(error="Printer rejected the job."), 502
+    telemetry.finish(db, job_id, "submitted")
+    return jsonify(success=True, job_id=job_id, protocol=protocol, sheets=sheets)
 
 
 def find_available_port(preferred_port: int = 5000) -> int:
@@ -856,6 +345,7 @@ def find_available_port(preferred_port: int = 5000) -> int:
 
 def start_server(host="0.0.0.0", port=None):
     """Entrypoint to run the server."""
+    prepare()
     if port is None:
         env_port = os.environ.get("PORT")
         if env_port:
@@ -864,13 +354,13 @@ def start_server(host="0.0.0.0", port=None):
             port = find_available_port(5000)
     os.environ["PORT"] = str(port)
 
-    local_ip = get_local_ip()
+    local_ip = get_local_ip(app.config["PRINTER_IP"] or "192.0.2.1")
     print("=" * 65, flush=True)
     print("  [InkYard - Apple Style Local Print Portal]", flush=True)
     print(f"  * Local access:    http://localhost:{port}", flush=True)
     print(f"  * Network access:  http://{local_ip}:{port} (iPad / Phone / Laptops)", flush=True)
     print(f"  * NOTE: Always include ':{port}' in browser URL (not bare 'localhost')", flush=True)
-    print(f"  * Default Printer: Canon Multifunction @ 192.0.2.1", flush=True)
+    print(f"  * Default Printer: {app.config['PRINTER_IP'] or 'local processing only'}", flush=True)
     print("=" * 65, flush=True)
 
     if sys.platform == "win32" and os.environ.get("INKYARD_NO_BROWSER") != "1":
