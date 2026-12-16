@@ -4,9 +4,9 @@ The portal defaults to Server on every load and checks the gateway status. It st
 
 ## Host configuration
 
-The host serves the page, JavaScript, Python modules and WebAssembly assets. It does not run the document converter or ink-saving algorithms. Install the packages in `requirements.txt` and run `python setup_runtime.py` before starting a WSGI server. Running `python server.py` performs the same asset preparation automatically.
+The host serves the page, JavaScript, font resources and optional WebAssembly decoders. It does not run the document converter or ink-saving algorithms. Install the packages in `requirements.txt` and run `python setup_runtime.py` before starting a WSGI server. Running `python server.py` performs the same asset preparation automatically.
 
-The first preparation requires access to jsDelivr. For an offline campus host, stage `static/runtime/` on a connected machine from the same checkout and copy it to the host. The manifest in `runtime-lock.json` pins the assets. Do not commit the downloaded runtime.
+The first preparation requires access to registry.npmjs.org. The installer verifies npm archives and individual files. Browsers load all dependencies from the portal origin. For an offline campus host, stage `static/runtime/` on a connected machine from the same checkout and copy it to the host. The manifest in `runtime-lock.json` pins the assets. Do not commit the downloaded runtime. Flask compresses JavaScript modules for gzip clients and caches versioned assets for a year. Keep the versioned asset directories and the module paths in static/js in sync when upgrading libraries.
 
 | Environment variable | Purpose |
 | --- | --- |

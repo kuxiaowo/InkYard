@@ -1,3 +1,4 @@
+import gzip
 import json
 import struct
 import tempfile
@@ -43,8 +44,21 @@ class RelayTests(unittest.TestCase):
         for route in ("upload", "preview", "download", "batch_print", "thumbnail/id/1"):
             self.assertEqual(self.client.post("/api/" + route).status_code, 404)
         self.assertEqual(self.client.get("/engine/telemetry.py").status_code, 404)
-        with self.client.get("/engine/ink_saver.py") as response:
-            self.assertEqual(response.status_code, 200)
+        for module in ("ink_saver.py", "browser_engine.py"):
+            self.assertEqual(self.client.get("/engine/" + module).status_code, 404)
+
+    def test_versioned_browser_assets(self):
+        name = "example-1/build/pdf.min.mjs"
+        path = self.root / name
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"export const number = 1;")
+        with patch("server.LOCK", (name,)), patch("server.RUNTIME", self.root):
+            response = self.client.get("/static/runtime/" + name, headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(response.headers["Content-Encoding"], "gzip")
+            self.assertIn("Accept-Encoding", response.vary)
+            self.assertIn("immutable", response.headers["Cache-Control"])
+            self.assertEqual(gzip.decompress(response.data), path.read_bytes())
+        self.assertEqual(self.client.get("/static/runtime/pyodide.mjs").status_code, 404)
 
     def test_local_only_by_default(self):
         with patch.dict(app.config, PRINTER_IP=""):

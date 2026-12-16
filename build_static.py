@@ -34,8 +34,6 @@ def build(output, gateway="", ipp_uri="", *, direct_ipp_enabled=False):
             bundle.write(ROOT / "static/js" / name, "static/js/" + name)
         for name in LOCK:
             bundle.write(RUNTIME / name, "static/runtime/" + name)
-        for name in ("browser_engine.py", "ink_saver.py"):
-            bundle.write(ROOT / "core" / name, "engine/" + name)
     return output
 
 

@@ -64,6 +64,7 @@ class BrowserSmoke(unittest.TestCase):
                 for i in range(5):
                     pdf.new_page(width=280, height=350).insert_text((20, 40), f"Example {i}")
                 original = pdf.tobytes()
+            self.assertFalse(any("/runtime/" in u for u in urls))
             page.locator("#fileInput").set_input_files([
                 {"name": "first.pdf", "mimeType": "application/pdf", "buffer": original},
                 {"name": "second.PDF", "mimeType": "application/pdf", "buffer": original},
@@ -76,6 +77,8 @@ class BrowserSmoke(unittest.TestCase):
             with page.expect_download() as download:
                 page.click("#downloadBtn")
             self.assertEqual(download.value.path().read_bytes(), original)
+            self.assertTrue(any("/pdf.min.mjs" in u for u in urls))
+            self.assertFalse(any("pdf-lib" in u or "pyodide" in u or "/engine/" in u for u in urls))
             self.assertEqual([u for u in urls if "/api/" in u], [url + "/api/printer_status"] * 2)
             expect(page.locator("#pageRange")).to_have_value("全部")
             page.fill("#studentName", "Test")
@@ -107,6 +110,7 @@ class BrowserSmoke(unittest.TestCase):
             output = download.value.path().read_bytes()
             with pymupdf.open(stream=output, filetype="pdf") as pdf:
                 self.assertEqual(len(pdf), 1)
+            self.assertTrue(any("pdf-lib" in u for u in urls))
             self.assertFalse(posts)
             language.select_option("zh-CN")
             page.click("#batchPrintBtn")
@@ -144,6 +148,82 @@ class BrowserSmoke(unittest.TestCase):
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, overflow)
             self.assertEqual(len(posts), 2)
             self.assertFalse(errors)
+            browser.close()
+
+    def test_local_layout_and_validation(self):
+        prepare()
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
+        with patch.dict(app.config, TESTING=True, PRINTER_IP=""), sync_playwright() as pw:
+            server = make_server("127.0.0.1", 0, app, threaded=True)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            browser = pw.chromium.launch(channel="chrome")
+            page = browser.new_page()
+            page.set_default_timeout(15000)
+            posts = []
+            page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+            page.goto(f"http://127.0.0.1:{server.server_port}/")
+            page.select_option("#language", "en")
+
+            def open_pdf(data):
+                page.locator("#fileInput").set_input_files(
+                    {"name": "样本.pdf", "mimeType": "application/pdf", "buffer": data})
+
+            def export(nup, pages):
+                page.fill("#pageRange", pages)
+                page.click(f'[data-nup="{nup}"]')
+                with page.expect_download() as download:
+                    page.click("#downloadBtn")
+                return pymupdf.open(download.value.path(), filetype="pdf")
+
+            with pymupdf.open() as pdf:
+                pdf.new_page(width=18000, height=350)
+                open_pdf(pdf.tobytes())
+                expect(page.locator("#localStatus")).to_contain_text("dimensions too large")
+            with pymupdf.open() as pdf:
+                for i in range(4):
+                    p = pdf.new_page(width=320, height=430)
+                    p.insert_text((42, 70), f"Page {i+1}", fontsize=18)
+                    p.insert_text((42, 108), "中文测试", fontname="china-s", fontsize=18)
+                    p.set_cropbox(pymupdf.Rect(25, 24, 286, 405))
+                    p.set_rotation(i * 90)
+                pdf.new_page()
+                p = pdf.new_page(width=300, height=400)
+                annotation = p.add_rect_annot(pymupdf.Rect(20, 25, 181, 85))
+                annotation.set_flags(4)
+                annotation.update()
+                original = pdf.tobytes()
+                locked = pdf.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                                     owner_pw="example", user_pw="secret")
+            open_pdf(locked)
+            expect(page.locator("#localStatus")).to_contain_text("unlocked PDF")
+            open_pdf(original[:-10])
+            expect(page.locator("#localStatus")).to_contain_text("Incomplete PDF")
+            open_pdf(original)
+            expect(page.locator("#downloadBtn")).to_be_enabled()
+            page.click("#advancedSettingsToggle")
+            with export(4, "1-6") as result:
+                self.assertEqual(len(result), 2)
+                self.assertEqual(result[0].rect, pymupdf.Rect(0, 0, 595, 842))
+                self.assertEqual(result[0].get_text().count("中文测试"), 4)
+                for i in range(4):
+                    rect, = result[0].search_for(f"Page {i+1}")
+                    self.assertEqual(rect.x0 > 297, bool(i % 2))
+                    self.assertEqual(rect.y0 > 421, i >= 2)
+                # Blank page occupies the left slot, printable annotation the right.
+                image, = result[1].get_image_info()
+                self.assertGreater(image["bbox"][0], 297)
+            with export(2, "2-4") as result:
+                self.assertEqual(len(result), 2)
+                self.assertEqual(result[0].rect, pymupdf.Rect(0, 0, 595, 842))
+                self.assertLess(result[0].search_for("Page 2")[0].y0, 421)
+                self.assertGreater(result[0].search_for("Page 3")[0].y0, 421)
+                self.assertIn("Page 4", result[1].get_text())
+            with export(1, "4, 2, 2") as result:
+                self.assertEqual([p.rotation for p in result], [90, 270])
+                self.assertEqual(result[0].rect.width, 381)
+            self.assertFalse(posts)
             browser.close()
 
     def test_static_site_to_cross_origin_ipp(self):
@@ -197,6 +277,7 @@ class BrowserSmoke(unittest.TestCase):
             # Exercise the dormant route only with a simulated printer.
             archive = build(root / "static.zip", direct_ipp_enabled=True)
             with zipfile.ZipFile(archive) as bundle:
+                self.assertFalse(any(name.endswith((".py", ".whl")) or "pyodide" in name for name in bundle.namelist()))
                 bundle.extractall(root / "site")
             origin = "http://127.0.0.1:" + str(serve(partial(Site, directory=str(root))))
             printer = "ipp://127.0.0.1:" + str(serve(Printer))

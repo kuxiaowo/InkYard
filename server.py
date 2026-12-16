@@ -1,4 +1,6 @@
 """Serve InkYard's browser engine and relay finished PDFs to one configured printer."""
+from functools import lru_cache
+import gzip
 import hmac
 import io
 import ipaddress
@@ -14,12 +16,12 @@ import time
 from urllib.parse import unquote
 import webbrowser
 
-from flask import Flask, abort, jsonify, render_template, request, send_from_directory
+from flask import Flask, abort, jsonify, render_template, request
 from pypdf import PdfReader
 
 from core import telemetry
 from core.printer_dispatcher import PrintRejected, check_printer_connectivity, dispatch_print_job
-from setup_runtime import prepare
+from setup_runtime import LOCK, RUNTIME, prepare
 
 BASE_DIR = Path(__file__).resolve().parent
 app = Flask(__name__)
@@ -51,11 +53,26 @@ def authorize_notice():
         abort(403)
 
 
-@app.get("/engine/<name>")
-def engine(name):
-    if name not in ("ink_saver.py", "browser_engine.py"):
+@lru_cache(maxsize=4)
+def compressed_module(name):
+    # Versioned module names are immutable. Compress each at most once per worker.
+    return gzip.compress((RUNTIME / name).read_bytes(), compresslevel=6, mtime=0)
+
+
+@app.get("/static/runtime/<path:name>")
+def browser_asset(name):
+    if name not in LOCK:
         abort(404)
-    return send_from_directory(BASE_DIR / "core", name, mimetype="text/plain")
+    if name.endswith((".mjs", ".js")) and request.accept_encodings["gzip"] > 0:
+        response = app.response_class(compressed_module(name), mimetype="text/javascript")
+        response.headers["Content-Encoding"] = "gzip"
+        response.add_etag()
+        response.make_conditional(request)
+    else:
+        response = app.send_static_file("runtime/" + name)
+    if name.endswith((".mjs", ".js")):
+        response.vary.add("Accept-Encoding")
+    return response
 
 
 @app.after_request
@@ -68,8 +85,8 @@ def caching(response):
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-InkYard-Job"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             response.vary.add("Origin")
-    if request.path.startswith("/static/runtime/"):
-        response.headers["Cache-Control"] = "public, max-age=86400"
+    if request.endpoint == "browser_asset" and response.status_code in (200, 206, 304):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     elif request.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response

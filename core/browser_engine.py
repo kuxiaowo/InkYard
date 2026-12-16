@@ -1,4 +1,4 @@
-"""Entry points executed only inside the document worker's in-memory filesystem."""
+"""Legacy Python reference for layout tests. The portal uses PDF.js and pdf-lib."""
 import math
 from pathlib import Path
 

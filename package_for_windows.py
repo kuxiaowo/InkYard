@@ -59,7 +59,8 @@ def create_windows_package():
 
         # Older installations can still have several hundred MB of unused Office files.
         manifest = BASE_DIR / "runtime-lock.json"
-        assets = set(json.loads(manifest.read_text(encoding="utf-8"))) if manifest.exists() else set()
+        packages = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+        assets = {f"{folder}/{name}" for folder, pkg in packages.items() for name in pkg["files"]}
         # Add directories
         for dirname in INCLUDE_DIRS:
             dir_path = BASE_DIR / dirname
