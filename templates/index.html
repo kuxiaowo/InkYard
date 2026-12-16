@@ -47,7 +47,7 @@
 
       <div class="status-pill" id="printerStatusPill" title="Network status of the school Canon printer">
         <span class="status-dot" id="printerStatusDot"></span>
-        <span id="printerStatusText">Connecting to Canon...</span>
+        <span id="printerStatusText">Checking gateway…</span>
       </div>
       <button class="nav-btn" id="openConnectBtn" title="Scan QR Code or connect from iPad, Mac, Windows">📱 Connect iPad / QR</button>
       <button class="nav-btn" id="openStatsBtn">Impact Stats</button>
@@ -59,14 +59,14 @@
     <section class="hero">
       <h1 class="hero-title">Print smarter. Save ink.</h1>
       <p class="hero-subtitle">
-        Zero driver installations. Drop your PDF, Pages, or Office file, cut toner usage by up to 75%, and pick up your print at the Canon hold queue.
+        Preview and save a PDF on this device. Only the finished PDF and job details go to the print gateway when you print.
       </p>
       
       <!-- Network Access Pill -->
       <div class="network-badge" id="networkBadge" title="Tap to copy link for iPad or another laptop">
         <span class="badge-icon">🌐</span>
         <span>Classroom Portal:</span>
-        <strong id="heroPortalUrl">http://{{ local_ip }}:{{ port }}</strong>
+        <strong id="heroPortalUrl">{{ portal_url }}</strong>
         <span class="badge-action">Copy Link</span>
       </div>
     </section>
@@ -90,7 +90,7 @@
           <!-- Empty State -->
           <div class="sidebar-empty" id="sidebarEmptyState">
             <div class="sidebar-empty-icon">📑</div>
-            <p>Upload a file to visually view and toggle pages in Apple print style</p>
+            <p>Open a file to select pages</p>
           </div>
 
           <!-- Vertical Scrollable Gallery of Page Thumbnails -->
@@ -123,7 +123,7 @@
               Drop your files here, or <span class="browse-link">browse</span>
             </div>
             <div class="drop-text-secondary">
-              Batch upload supported: drag multiple PDFs, Pages, Word, PPTX or images
+              Open up to 20 files · 100 MiB combined
             </div>
             <div class="drop-format-pills">
               <span class="format-pill">PDF</span>
@@ -132,13 +132,14 @@
               <span class="format-pill">PowerPoint</span>
               <span class="format-pill">Images</span>
             </div>
-            <input type="file" id="fileInput" class="hidden-input" multiple accept=".pdf,.pages,.docx,.doc,.pptx,.ppt,.png,.jpg,.jpeg,.webp,.txt">
+            <input type="file" id="fileInput" class="hidden-input" multiple accept=".pdf,.pages,.docx,.pptx,.png,.jpg,.jpeg,.webp,.txt">
           </div>
 
+          <p id="localStatus" role="status">Files stay on this device until you send a print job.</p>
           <!-- Document Queue List (Multi-File Manager) -->
           <div class="doc-queue-section" id="docQueueSection" style="display: none;">
             <div class="queue-header-row">
-              <span class="queue-title">Uploaded Documents Queue</span>
+              <span class="queue-title">Documents on this device</span>
               <button type="button" class="add-more-files-btn" id="addMoreFilesBtn">+ Add Files</button>
             </div>
             <div class="doc-queue-list" id="docQueueList">
@@ -250,7 +251,7 @@
 
           <!-- Student Name (Shown on Canon Screen) -->
           <div class="form-group">
-            <label class="form-label" for="studentName">Student Name (Shows on Printer Screen)</label>
+            <label class="form-label" for="studentName">Student name or alias</label>
             <input type="text" id="studentName" class="apple-input" placeholder="e.g. Alex Marquant" autocomplete="name">
           </div>
 
@@ -280,14 +281,17 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="copiesInput">Copies</label>
-              <input type="number" id="copiesInput" class="apple-input" min="1" max="20" value="1">
+              <input type="number" id="copiesInput" class="apple-input" min="1" max="20" value="1" required>
             </div>
           </div>
 
-          <!-- Printer Target IP -->
+          <div class="form-group">
+            <label class="form-label" for="accessCode">Print access code</label>
+            <input type="password" id="accessCode" class="apple-input" placeholder="Required only to print or post" autocomplete="off">
+          </div>
           <div class="form-group" style="margin-top: 4px;">
-            <label class="form-label" for="printerIp">Printer IP</label>
-            <input type="text" id="printerIp" class="apple-input" value="192.0.2.1" style="font-family: monospace; font-size: 13px;">
+            <label class="form-label" for="printerIp">Printer</label>
+            <input type="text" id="printerIp" class="apple-input" readonly value="Checking gateway…" style="font-family: monospace; font-size: 13px;">
           </div>
         </div>
 
@@ -376,13 +380,13 @@
         <div class="eco-ticker-card">
           <div class="ticker-header">
             <span>🌱</span>
-            <span>Sustainability Impact</span>
+            <span>Estimated savings</span>
           </div>
           
           <div class="ticker-metrics">
             <div class="metric-item">
               <div class="metric-num" id="metricInk">~0.15 mL</div>
-              <div class="metric-label">Ink Spared</div>
+              <div class="metric-label">Ink estimate</div>
             </div>
             <div class="metric-item">
               <div class="metric-num" id="metricSheets">0 sheets</div>
@@ -406,7 +410,7 @@
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
             <rect x="6" y="14" width="12" height="8"></rect>
           </svg>
-          Send to Canon Printer
+          Send to printer
         </button>
 
         <button class="btn-primary-apple btn-batch-apple" id="batchPrintBtn" style="display: none; background: #34c759; box-shadow: 0 4px 12px rgba(52, 199, 89, 0.3); margin-top: 10px;">
@@ -466,14 +470,14 @@
       <div class="connect-url-box">
         <span class="connect-url-label">Portal URL (Type directly in browser)</span>
         <div class="connect-url-row">
-          <input type="text" id="connectModalUrl" class="apple-input-mono" readonly value="http://{{ local_ip }}:{{ port }}">
+          <input type="text" id="connectModalUrl" class="apple-input-mono" readonly value="{{ portal_url }}">
           <button class="nav-btn" id="copyUrlBtn">Copy</button>
         </div>
       </div>
 
       <div class="device-tips">
         <div class="device-tip-item">
-          <strong>Direct Browser Entry (No Scanning Needed):</strong> Simply type <code>http://{{ local_ip }}:{{ port }}</code> in any browser (Safari, Chrome, Edge) to access the portal immediately.
+          <strong>Direct Browser Entry (No Scanning Needed):</strong> Simply type <code>{{ portal_url }}</code> in any browser (Safari, Chrome, Edge) to access the portal immediately.
         </div>
         <div class="device-tip-item">
           <strong>iPad / iPhone:</strong> Scan QR with Camera > Open in Safari > Tap Share > <em>Add to Home Screen</em> for zero-install app!
@@ -486,7 +490,7 @@
 
       <div class="modal-actions-row">
         <button class="btn-secondary-apple" id="printPosterBtn">
-          🖨️ Print QR Poster for Canon
+          🖨️ Print QR Poster
         </button>
         <button class="btn-primary-apple" id="closeConnectModalBtn">Done</button>
       </div>
@@ -536,33 +540,12 @@
     </div>
   </div>
 
-  <!-- Success / Hold Queue Modal -->
+  <!-- Per-document submission results -->
   <div class="modal-backdrop" id="successModal">
     <div class="modal-box">
-      <svg class="modal-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-        <polyline points="22 4 12 14.01 9 11.01"></polyline>
-      </svg>
-      <h2 class="modal-title">Sent to Canon Hold Queue!</h2>
-      <p class="modal-body">
-        Your ink-saved document has been securely dispatched to the printer at <strong id="modalPrinterIp">192.0.2.1</strong>.
-      </p>
-
-      <div class="hold-instructions">
-        <strong>How to release your print:</strong>
-        <ol>
-          <li>Walk over to the physical Canon printer.</li>
-          <li>Look at the touchscreen hold queue list.</li>
-          <li>Find your name: <strong id="modalStudentName" style="color: #0071e3;">Alex</strong></li>
-          <li>Confirm document: <span id="modalJobName" style="font-weight: 500;">Doc</span></li>
-          <li>Tap <strong>Start Printing</strong>!</li>
-        </ol>
-      </div>
-
-      <div style="font-size: 13px; color: #34c759; font-weight: 600; margin-bottom: 20px;">
-        Ink Spared: <span id="modalInkSaved">50%</span>
-      </div>
-
+      <h2 id="resultHeading" class="modal-title">Print results</h2>
+      <div id="resultDetails" class="hold-instructions"></div>
+      <p class="modal-body">Check the printer for completion or release. Retry only jobs that failed.</p>
       <button class="btn-primary-apple" id="closeModalBtn">Done</button>
     </div>
   </div>
@@ -571,7 +554,7 @@
   <div class="modal-backdrop" id="statsModal">
     <div class="modal-box">
       <h2 class="modal-title">Campus Eco-Impact</h2>
-      <p class="modal-body">Telemetry from <code>logs/print_log.csv</code> across all students.</p>
+      <p class="modal-body">Estimates for submitted jobs. Physical completion is not tracked.</p>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px;">
         <div class="metric-item">
@@ -580,7 +563,7 @@
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statTotalPages">0</div>
-          <div class="metric-label">Pages Printed</div>
+          <div class="metric-label">Pages submitted</div>
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statSheetsSaved" style="color: #34c759;">0</div>
@@ -588,7 +571,7 @@
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statInkSaved" style="color: #34c759;">0 mL</div>
-          <div class="metric-label">Ink Spared</div>
+          <div class="metric-label">Ink estimate</div>
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statTreesSaved" style="color: #0071e3;">0.00</div>
@@ -617,9 +600,11 @@
     </div>
   </div>
 
+  <div role="status" id="jobProgress" hidden></div>
   <!-- Toast Container -->
   <div class="toast-notice" id="toast"></div>
 
+  <script src="{{ url_for('static', filename='js/documents.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>

@@ -1,58 +1,43 @@
-# 🌱 InkYard
+# InkYard
 
-> **Unified, zero-driver eco-printing web portal for iPadOS, macOS, and Windows.**  
-> Enter your printer IP in Print Details before printing. The default address `192.0.2.1` is a placeholder. Use only on a trusted network. The server stores uploaded documents in `spool/` and print records in `logs/`.
+InkYard prepares a document in the student's browser. A Web Worker runs the original Python ink-saving functions with Pyodide, PyMuPDF, Pillow, NumPy and OpenCV. The Flask gateway serves the app and forwards finished PDF jobs to a configured printer.
 
----
+## Run locally
 
-## ✨ Key Features
+Use Python 3.12 and a current desktop browser with WebAssembly and module workers.
 
-- 🍏 **Minimalist Apple Design**: Clean Cupertino aesthetic with San Francisco typography, glassmorphism, responsive grid, and dark mode support.
-- 🖨️ **Zero-Install Web Architecture**: No \$99 Apple developer fees, no mobile app approval delays, no Windows driver hassles. Runs seamlessly in Safari, Chrome, and Edge on iPadOS, macOS, and Windows.
-- ⚡ **OpenCV & PyMuPDF Ink-Saving Engine**:
-  - **Matrix Mode (50% Saved)**: Bayer 8x8 ordered dithering replaces solid black blocks with high-frequency dot matrix patterns.
-  - **Eco Mode (25% Saved)**: Gamma curve lightening & scan noise suppression.
-  - **Slide Whitening (60% Saved)**: Detects black/dark-blue PPT presentation backgrounds and turns them pure white while keeping text and diagrams crisp.
-  - **Line Art (75% Saved)**: Canny edge sketch on pure white.
-  - **Normal (0% Saved)**: Standard original print.
-- 🔄 **Duplex by Default**: Two-sided printing is turned ON by default to maximize paper conservation.
-- 📄 **Universal Format Support**: Drag and drop `.pdf`, `.pages` (native zip QuickLook extraction), `.docx`, `.pptx`, `.png`, `.jpg`, `.webp`.
-- 🔍 **Interactive Live Split-View**: Real-time slider comparison showing original vs ink-saved version page-by-page before printing.
-- 📢 **Humorous "Propaganda" Eco-Ticker**: Live dynamic JavaScript ticker showing exact paper sheets, ink volume (mL), trees spared, and punchy slogans.
-- 🔒 **Canon Hold Queue Integration**: Automatically embeds student name and job title via LPD (RFC 1179) and PJL, so prints appear neatly in the Canon touchscreen hold list for manual release.
-- 📊 **Telemetry & Analytics**: All prints logged to `logs/print_log.csv` with live in-app campus sustainability statistics.
-- 🏷️ **Student Community Board**: Subtle card slot for campus clubs, study groups, and announcements.
-
----
-
-## 🚀 Quick Start (macOS)
-
-```bash
-# 1. Install dependencies
-pip install -r requirements.txt
-
-# 2. Launch the portal
-./run_server_mac.sh
+```sh
+conda create -n inkyard python=3.12 -y
+conda activate inkyard
+python -m pip install -r requirements.txt
+python server.py
 ```
 
-Visit **`http://localhost:5000`** in your browser.
+Open [localhost:5000](http://localhost:5000) or the address shown in the terminal. On first startup the host downloads about 50 MB of pinned, SHA-256 checked runtime assets. It serves these from the same origin. The browser loads about 46 MB on the first open and additional packages for Office files. Processing continues in the open tab after the required assets load. Reloading the page requires the web host.
 
----
+Without printer settings you can preview, select pages, arrange two or four pages per side, and download a PDF. To enable printing, configure `INKYARD_PRINTER_IP` and `INKYARD_PRINT_TOKENS` on the host. See the [deployment guide](DEPLOYMENT_GUIDE.md).
 
-## 🏫 Classroom PC Deployment (Windows 10/11)
+## What leaves the browser
 
-See [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) for full instructions on configuring an idle classroom PC (such as Seewo 希沃一体机) to act as a permanent, zero-cost 24/7 print server for the entire school.
+Opening a document, changing settings, rendering thumbnails and downloading a PDF require no file upload. The worker keeps documents in memory. Remove files from the queue or close the tab when done.
 
-1. **If Python is not installed**: Double-click `install_python.bat` for 1-click auto-setup.
-2. Run `setup_windows.ps1` (disables sleep, opens firewall).
-3. Double-click `run_server_windows.bat`.
-4. Put a QR code on the Canon printer pointing to `http://<CLASSROOM_PC_IP>:5000`.
+Each print request sends the final PDF, a job ID, title, alias, access code and printing parameters. A normal, all-pages print can contain the full original content and metadata. The gateway validates PDF structure and page counts, then relays the job in memory. SQLite keeps submission and quota data. System queues, proxies and printers may retain copies. Use a trusted HTTPS deployment.
 
----
+## Formats and limits
 
-## 🧪 Running Automated Tests
+- PDF, JPEG, PNG, WebP and UTF-8 TXT. Normal mode without inversion preserves vector PDF pages. Ink-saving modes retain the existing 180 DPI rendering, which can increase file size.
+- DOCX and PPTX use the portable conversion routines. Complex layouts, images or fonts can be lost. Pages requires an embedded PDF preview. For fidelity or older DOC/PPT files, export to PDF in the original app first.
+- Up to 20 files and 100 MiB combined in the queue, 500 pages per document, 12 megapixels per rendered page and 100 MiB per output. Mobile browsers may need smaller batches.
+- The on-screen savings are estimates. A successful submission does not confirm physical printing or secure hold.
 
-```bash
-python3 -m unittest discover tests
+## Tests
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m unittest discover tests
+python -m unittest discover -s tests -p browser_smoke.py
 ```
-The tests cover document conversion, image processing, print dispatch, packaging and server endpoints. Physical printing requires a compatible printer.
+
+The browser test starts a loopback gateway, uses installed Chrome through Playwright and mocks printer delivery. It checks local processing, offline export, page selection, result reuse, partial batch failures and small viewports.
+
+The previous server-side pipeline is archived on [archive/original-server](https://github.com/kuxiaowo/InkYard/tree/archive/original-server).

@@ -18,8 +18,11 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentInvertColor = false;
   let currentNup = 1; // 1 | 2 | 4
 
-  let printerOnline = true;
-  let printerIp = "192.0.2.1";
+  const engine = new DocumentQueue();
+  const localStatus = document.getElementById("localStatus");
+  const accessCode = document.getElementById("accessCode");
+  let busy = false;
+  let canPrint = false;
   let adsList = [];
   let currentAdIndex = 0;
 
@@ -97,10 +100,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Modals
   const successModal = document.getElementById("successModal");
-  const modalStudentName = document.getElementById("modalStudentName");
-  const modalJobName = document.getElementById("modalJobName");
-  const modalInkSaved = document.getElementById("modalInkSaved");
-  const modalPrinterIp = document.getElementById("modalPrinterIp");
   const closeModalBtn = document.getElementById("closeModalBtn");
 
   const statsModal = document.getElementById("statsModal");
@@ -161,56 +160,25 @@ document.addEventListener("DOMContentLoaded", () => {
   // =========================================================================
   // 2. Student Name & Network Portal Info
   // =========================================================================
-  const savedName = localStorage.getItem("inkyard_student_name") || localStorage.getItem("inksaver_student_name");
-  if (savedName && studentNameInput) {
-    studentNameInput.value = savedName;
-  }
-  if (studentNameInput) {
-    studentNameInput.addEventListener("input", (e) => {
-      const val = e.target.value.trim();
-      localStorage.setItem("inkyard_student_name", val);
-      localStorage.setItem("inksaver_student_name", val);
-    });
-  }
-
-  async function fetchNetworkInfo() {
-    try {
-      const res = await fetch("/api/network_info");
-      if (res.ok) {
-        const data = await res.json();
-        if (heroPortalUrl) heroPortalUrl.textContent = data.portal_url;
-        if (connectModalUrl) connectModalUrl.value = data.portal_url;
-        if (typeof renderQrCode === "function") {
-          renderQrCode(data.portal_url);
-        }
-      }
-    } catch (e) {
-      console.warn("Could not fetch network info:", e);
-    }
-  }
-  fetchNetworkInfo();
-
   // Printer status polling
   async function checkStatus() {
     try {
-      const ip = printerIpInput ? printerIpInput.value.trim() : printerIp;
-      const res = await fetch(`/api/printer_status?ip=${encodeURIComponent(ip)}`);
+      const res = await fetch("/api/printer_status");
       const data = await res.json();
-      printerOnline = data.online;
-      if (data.online) {
-        printerStatusDot.classList.remove("offline");
-        printerStatusText.textContent = `Canon ${ip} Online (${data.latency_ms}ms)`;
-      } else {
-        printerStatusDot.classList.add("offline");
-        printerStatusText.textContent = `Canon ${ip} Offline (Simulation Mode)`;
-      }
-    } catch (e) {
+      canPrint = data.enabled;
+      printerIpInput.value = data.ip || "Local processing only";
+      printerStatusDot.classList.toggle("offline", !data.online);
+      printerStatusText.textContent = !canPrint ? "Local only" :
+        data.online ? "Printer reachable" : "Printer unavailable";
+    } catch {
+      canPrint = false;
       printerStatusDot.classList.add("offline");
-      printerStatusText.textContent = `Canon Offline`;
+      printerStatusText.textContent = "Gateway offline";
     }
+    refreshActions();
   }
   checkStatus();
-  setInterval(checkStatus, 15000);
+  setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
 
   // =========================================================================
   // 3. Batch File Upload & Document Queue Management
@@ -257,49 +225,51 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function handleBatchUpload(fileList) {
     const files = Array.from(fileList);
-    if (!files.length) return;
-
-    showToast(`Uploading and analyzing ${files.length} document${files.length > 1 ? "s" : ""}...`);
-    dropZone.style.opacity = "0.5";
-
-    const formData = new FormData();
-    files.forEach((f) => formData.append("files", f));
-
+    fileInput.value = "";
+    if (busy || !files.length) return;
+    busy = true;
+    refreshActions();
+    let notice = "";
     try {
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData
-      });
-      const data = await res.json();
-      dropZone.style.opacity = "1";
-
-      if (!res.ok || data.error) {
-        showToast(data.error || "Upload failed", true);
-        return;
-      }
-
-      const newDocs = data.docs && data.docs.length > 0 ? data.docs : [data];
-      newDocs.forEach((d) => {
-        // Prevent duplicate doc_id
-        if (!uploadedDocs.some((existing) => existing.doc_id === d.doc_id)) {
-          uploadedDocs.push(d);
+      for (const file of files) {
+        localStatus.textContent = engine.worker ? "Opening " + file.name + " locally…" :
+          "Loading the local document engine (about 46 MB on first use)…";
+        try {
+          const doc = await engine.submit({op: "open", file});
+          doc.filename = file.name;
+          doc.clean_title = file.name.replace(/\.[^.]+$/, "");
+          doc.file_size = (doc.size / 1024).toFixed(0) + " KB";
+          doc.selectedPages = selectedRange("all", doc.total_pages);
+          doc.pageRange = "all";
+          doc.approximate = /\.(docx|pptx|pages)$/i.test(file.name);
+          uploadedDocs.push(doc);
+          if (!currentDoc) setActiveDocument(doc);
+          else renderDocQueue();
+        } catch (err) {
+          notice = file.name + " · " + err.message;
+          showToast(notice, true);
         }
-      });
-
-      // Set active doc to the first of newly added or first in queue
-      if (!currentDoc || !uploadedDocs.some(d => d.doc_id === currentDoc.doc_id)) {
-        setActiveDocument(newDocs[0]);
-      } else {
-        renderDocQueue();
       }
-
-      showToast(`Added ${newDocs.length} document${newDocs.length > 1 ? "s" : ""} to queue!`);
-    } catch (err) {
-      dropZone.style.opacity = "1";
-      showToast("Network error during document upload", true);
     } finally {
-      fileInput.value = "";
+      busy = false;
+      localStatus.textContent = notice || localHint();
+      refreshActions();
     }
+  }
+
+  function localHint() {
+    if (uploadedDocs.some(doc => doc.approximate)) {
+      return "Office and Pages previews may omit formatting or content. Check every page or open a PDF export.";
+    }
+    return "Files stay on this device until you send a print job.";
+  }
+
+  function refreshActions() {
+    const selected = currentDoc && selectedPages.size > 0;
+    printBtn.disabled = busy || !selected || !canPrint;
+    batchPrintBtn.disabled = busy || !canPrint;
+    downloadBtn.disabled = busy || !selected;
+    pageRangeInput.setAttribute("aria-invalid", String(!!currentDoc && !selected));
   }
 
   function saveCurrentDocState() {
@@ -311,46 +281,26 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function setActiveDocument(doc) {
-    if (currentDoc && currentDoc.doc_id !== doc.doc_id) {
+    if (currentDoc) {
       saveCurrentDocState();
     }
 
     currentDoc = doc;
     currentPage = 1;
 
-    // Restore or initialize selected pages for this document
-    if (doc.selectedPages && doc.selectedPages.size > 0) {
-      selectedPages = new Set(doc.selectedPages);
-      pageRangeInput.value = doc.pageRange || (selectedPages.size === doc.total_pages ? "all" : "");
-    } else {
-      selectedPages = new Set();
-      for (let p = 1; p <= doc.total_pages; p++) {
-        selectedPages.add(p);
-      }
-      doc.selectedPages = new Set(selectedPages);
-      doc.pageRange = "all";
-      pageRangeInput.value = "all";
-    }
-
+    selectedPages = new Set(doc.selectedPages);
+    pageRangeInput.value = doc.pageRange;
+    clearPreview();
     // Update Print Details
     if (jobNameInput) jobNameInput.value = doc.jobName || doc.clean_title;
     if (docName) docName.textContent = doc.filename;
     if (docDetails) docDetails.textContent = `${doc.total_pages} Page${doc.total_pages > 1 ? "s" : ""} • ${doc.file_size}`;
     
-    // Enable buttons
-    printBtn.disabled = false;
-    downloadBtn.disabled = false;
-
     // Render components
     renderDocQueue();
     renderSidebarThumbnails(doc);
     
-    // If current mode matches default eco and not inverted, show preview immediately, otherwise fetch
-    if (currentMode === "eco" && !currentInvertColor && doc.preview) {
-      renderPreview(doc.preview);
-    } else {
-      fetchPreview();
-    }
+    fetchPreview();
     updateEcoTicker();
   }
 
@@ -366,6 +316,7 @@ document.addEventListener("DOMContentLoaded", () => {
       printBtn.disabled = true;
       downloadBtn.disabled = true;
       currentDoc = null;
+      clearPreview();
       renderSidebarThumbnails(null);
       updateEcoTicker();
       return;
@@ -400,7 +351,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <polyline points="14 2 14 8 20 8"></polyline>
           </svg>
           <div class="queue-item-info">
-            <div class="queue-item-name" title="${doc.filename}">${doc.filename}</div>
+            <div class="queue-item-name" ></div>
             <div class="queue-item-sub">${doc.total_pages} page${doc.total_pages > 1 ? "s" : ""} • ${doc.file_size}</div>
           </div>
         </div>
@@ -410,6 +361,9 @@ document.addEventListener("DOMContentLoaded", () => {
         </div>
       `;
 
+      const label = item.querySelector(".queue-item-name");
+      label.textContent = doc.filename;
+      label.title = doc.filename;
       item.addEventListener("click", (e) => {
         if (e.target.classList.contains("queue-remove-btn")) return;
         setActiveDocument(doc);
@@ -426,6 +380,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function removeDocument(docId) {
+    engine.close(docId).catch(() => {});
     uploadedDocs = uploadedDocs.filter(d => d.doc_id !== docId);
     if (currentDoc && currentDoc.doc_id === docId) {
       if (uploadedDocs.length > 0) {
@@ -436,6 +391,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       renderDocQueue();
     }
+    localStatus.textContent = localHint();
     showToast("Document removed from queue");
   }
 
@@ -448,7 +404,22 @@ document.addEventListener("DOMContentLoaded", () => {
   // =========================================================================
   // 4. Apple-Style Visual Page Selection GUI in Sidebar
   // =========================================================================
+  const thumbObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const image = entry.target;
+      thumbObserver.unobserve(image);
+      if (!image.isConnected) continue;
+      engine.submit({op: "thumb", id: image.dataset.doc, page: Number(image.dataset.page)})
+        .then(blob => { if (image.isConnected) image.src = engine.url(blob); })
+        .catch(err => { if (err.name !== "AbortError") image.alt = "No thumbnail"; });
+    }
+  }, {root: pageThumbnailGallery, rootMargin: "200px"});
+
   function renderSidebarThumbnails(doc) {
+    thumbObserver.disconnect();
+    engine.clearThumbnails();
+    pageThumbnailGallery.replaceChildren();
     if (!doc || !doc.total_pages) {
       sidebarEmptyState.style.display = "block";
       pageThumbnailGallery.style.display = "none";
@@ -460,8 +431,6 @@ document.addEventListener("DOMContentLoaded", () => {
     pageThumbnailGallery.style.display = "flex";
     updateSidebarCount();
 
-    pageThumbnailGallery.innerHTML = "";
-
     for (let p = 1; p <= doc.total_pages; p++) {
       const isSelected = selectedPages.has(p);
       const isPreviewActive = p === currentPage;
@@ -472,7 +441,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       card.innerHTML = `
         <div class="page-thumb-paper" title="Click to view Page ${p}">
-          <img src="/api/thumbnail/${doc.doc_id}/${p}" class="page-thumb-img" alt="Page ${p}" loading="lazy">
+          <img data-doc="${doc.doc_id}" data-page="${p}" class="page-thumb-img" alt="Page ${p}" loading="lazy">
           <div class="floating-page-pill" title="Toggle Page ${p} inclusion in print job">
             <div class="pill-check-disc ${isSelected ? "" : "unchecked"}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -500,6 +469,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       pageThumbnailGallery.appendChild(card);
+      thumbObserver.observe(card.querySelector(".page-thumb-img"));
     }
   }
 
@@ -585,30 +555,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function syncSetFromPageRangeText() {
     if (!currentDoc) return;
-    const text = pageRangeInput.value.trim().toLowerCase();
-    selectedPages = new Set();
-
-    if (text === "all" || text === "*") {
-      for (let p = 1; p <= currentDoc.total_pages; p++) selectedPages.add(p);
-    } else if (text === "") {
-      // Intentionally empty when user clears or clicks Deselect All
-    } else {
-      const parts = text.split(",");
-      parts.forEach((part) => {
-        part = part.trim();
-        if (part.includes("-")) {
-          const [s, e] = part.split("-").map(Number);
-          if (!isNaN(s) && !isNaN(e)) {
-            for (let i = Math.max(1, s); i <= Math.min(currentDoc.total_pages, e); i++) {
-              selectedPages.add(i);
-            }
-          }
-        } else if (Number(part)) {
-          const p = Number(part);
-          if (p >= 1 && p <= currentDoc.total_pages) selectedPages.add(p);
-        }
-      });
-    }
+    selectedPages = selectedRange(pageRangeInput.value, currentDoc.total_pages);
 
     if (currentDoc) {
       currentDoc.selectedPages = new Set(selectedPages);
@@ -764,35 +711,46 @@ document.addEventListener("DOMContentLoaded", () => {
   duplexToggle.addEventListener("change", updateEcoTicker);
   copiesInput.addEventListener("input", updateEcoTicker);
 
+  let previewVersion = 0;
+  function clearPreview() {
+    previewVersion++;
+    engine.cancel("preview");
+    for (const img of [origImg, procImg]) {
+      if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+      img.removeAttribute("src");
+    }
+    previewContainer.classList.remove("active");
+  }
+
   async function fetchPreview() {
     if (!currentDoc) return;
+    const version = ++previewVersion;
+    engine.cancel("preview");
+    previewBox.style.visibility = "hidden";
+    pageStepperLabel.textContent = "Rendering page " + currentPage + "…";
     try {
-      const res = await fetch("/api/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          doc_id: currentDoc.doc_id,
-          page: currentPage,
-          mode: currentMode,
-          invert_color: currentInvertColor
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        renderPreview(data);
+      const result = await engine.submit({op: "preview", id: currentDoc.doc_id,
+        page: currentPage, mode: currentMode, invert: currentInvertColor});
+      if (version !== previewVersion) return;
+      currentDoc.preview = { is_dark_bg: result.is_dark_bg, saving: result.ink_saved_pct };
+      updateEcoTicker();
+      for (const [image, blob] of [[origImg, result.original], [procImg, result.processed]]) {
+        if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
+        image.src = URL.createObjectURL(blob);
       }
-    } catch (e) {
-      console.error("Preview fetch error:", e);
+      await Promise.all([origImg.decode(), procImg.decode()]);
+      if (version !== previewVersion) return;
+      previewBox.style.visibility = "";
+      renderPreview(result);
+    } catch (err) {
+      if (version === previewVersion) {
+        clearPreview();
+        showToast(err.message, true);
+      }
     }
   }
 
   function renderPreview(preview) {
-    if (!preview) return;
-    if (currentDoc) {
-      currentDoc.preview = preview;
-    }
-    origImg.src = preview.orig_b64;
-    procImg.src = preview.proc_b64;
     pageStepperLabel.textContent = `Page ${preview.page} of ${preview.total_pages}`;
     inkSavedBadge.textContent = `${preview.ink_saved_pct}% Ink Spared`;
     
@@ -833,19 +791,15 @@ document.addEventListener("DOMContentLoaded", () => {
   // 7. Eco-Ticker & Sustainability Propaganda Calculations
   // =========================================================================
   function updateEcoTicker() {
-    const totalPages = currentDoc ? currentDoc.total_pages : 1;
-    let printedPages = selectedPages.size;
-    if (!currentDoc) printedPages = 1;
-
-    const copies = Math.max(1, parseInt(copiesInput.value) || 1);
+    refreshActions();
+    const copies = Math.max(1, Number(copiesInput.value) || 1);
+    const printedPages = currentDoc ? selectedPages.size : 0;
     const totalJobPages = printedPages * copies;
     const isDuplex = duplexToggle.checked;
-    
-    // Account for N-up multi-page per sheet reduction
-    let physicalSheetsBeforeDuplex = Math.ceil(totalJobPages / currentNup);
-    let physicalSheetsUsed = isDuplex ? Math.ceil(physicalSheetsBeforeDuplex / 2) : physicalSheetsBeforeDuplex;
-    let sheetsSaved = Math.max(0, totalJobPages - physicalSheetsUsed);
-    
+    const sides = Math.ceil(printedPages / currentNup);
+    const physicalSheetsUsed = Math.ceil(sides / (isDuplex ? 2 : 1)) * copies;
+    const sheetsSaved = totalJobPages - physicalSheetsUsed;
+
     const modePctMap = {
       normal: 0.0,
       eco: 25.0,
@@ -853,8 +807,7 @@ document.addEventListener("DOMContentLoaded", () => {
       slide_clean: 60.0,
       line_art: 75.0
     };
-    let pct = modePctMap[currentMode] !== undefined ? modePctMap[currentMode] : 25.0;
-    if (currentInvertColor && pct < 50.0) pct = 50.0; // Inverting dark docs spares huge toner
+    const pct = currentDoc?.preview?.saving ?? modePctMap[currentMode];
     
     const inkSavedMl = (totalJobPages * 0.05 * (pct / 100.0)).toFixed(2);
     const trees = (sheetsSaved / 8333.0).toFixed(4);
@@ -863,229 +816,110 @@ document.addEventListener("DOMContentLoaded", () => {
     metricSheets.textContent = `${sheetsSaved} sheets`;
     metricTrees.textContent = `${trees}`;
 
-    const slogans = [
-      `🗳️ PROMISE TO THE PLANET: By choosing Double-Sided + ${currentMode.toUpperCase()}${currentNup > 1 ? ` + ${currentNup}-Up` : ""}, you spared ~${inkSavedMl} mL of toner and saved ${sheetsSaved} sheets. Our campus endorses your green ballot!`,
-      `🌱 REVOLUTIONARY RESTRAINT: You just prevented ${sheetsSaved} sheets of virgin timber from unnecessary consumption. Nature awards you full eco-honors.`,
-      `⚡ ZERO-DRIVER INDEPENDENCE: Bypassed \$99 developer monopolies and bloated manufacturer drivers with pure, clean, lightweight web engineering.`,
-      `🌊 ECO-TONER VICTORY: Choosing ${currentMode.toUpperCase()} mode keeps toxic plastic toner cartridges out of campus dumpsters. If the whole school followed your lead, we save thousands of liters of synthetic resin!`
-    ];
-    
-    const sloganIndex = Math.abs((totalJobPages * 7 + (isDuplex ? 3 : 1) + currentNup) % slogans.length);
-    propagandaQuote.textContent = `"${slogans[sloganIndex]}"`;
+    propagandaQuote.textContent = printedPages ?
+      physicalSheetsUsed + " sheets for " + copies + " copies · " + currentNup + " page(s) per side" :
+      "Select pages to estimate paper use.";
   }
 
-  // =========================================================================
-  // 8. Print Dispatcher & Batch Printing
-  // =========================================================================
-  printBtn.addEventListener("click", async () => {
-    if (!currentDoc) return;
+  function jobId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  }
 
-    if (selectedPages.size === 0) {
-      showToast("Please select at least one page to print!", true);
+  async function processSelection(action) {
+    if (!currentDoc || busy) return;
+    saveCurrentDocState();
+    const local = action === "download";
+    const status = document.getElementById("jobProgress");
+    const docs = action === "batch" ? uploadedDocs : [currentDoc];
+    const name = studentNameInput.value.trim();
+    const token = accessCode.value.trim();
+    if (!local && (!name || !token || !copiesInput.value || !copiesInput.checkValidity())) {
+      showToast("Enter a name, print access code and a valid number of copies.", true);
+      (!name ? studentNameInput : !token ? accessCode : copiesInput).focus();
       return;
     }
-
-    const studentName = studentNameInput.value.trim();
-    if (!studentName) {
-      studentNameInput.focus();
-      studentNameInput.style.borderColor = "#ff3b30";
-      setTimeout(() => studentNameInput.style.borderColor = "", 2000);
-      showToast("Please enter your Student Name so your job shows on the Canon screen!", true);
+    const jobs = docs.map(doc => ({
+      title: doc.jobName?.trim() || doc.clean_title,
+      task: {id: doc.doc_id, mode: currentMode, pages: doc.pageRange,
+        invert: currentInvertColor, nup: currentNup},
+      count: doc.selectedPages.size,
+    }));
+    const invalid = jobs.find(job => !job.count);
+    if (invalid) {
+      showToast("Select valid pages for " + invalid.title + " or remove it first.", true);
       return;
     }
-
-    const jobName = jobNameInput.value.trim() || currentDoc.clean_title;
-    const isDuplex = duplexToggle.checked;
-    const pageRange = pageRangeInput.value.trim() || (selectedPages.size === currentDoc.total_pages ? "all" : Array.from(selectedPages).sort((a,b)=>a-b).join(","));
-    const copies = parseInt(copiesInput.value) || 1;
-    const ip = printerIpInput ? printerIpInput.value.trim() : printerIp;
-
-    printBtn.disabled = true;
-    printBtn.innerHTML = '<span class="spinner"></span> Dispatching to Canon...';
-
+    const options = {student_name: name, copies: Number(copiesInput.value),
+      duplex: duplexToggle.checked, binding: currentBinding, collate: currentCollate};
+    const results = [];
+    busy = true;
+    refreshActions();
+    document.querySelector(".main-content").inert = true;
+    status.hidden = false;
     try {
-      const res = await fetch("/api/print", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          doc_id: currentDoc.doc_id,
-          student_name: studentName,
-          job_name: jobName,
-          ink_mode: currentMode,
-          page_range: pageRange,
-          duplex: isDuplex,
-          copies: copies,
-          printer_ip: ip,
-          binding: currentBinding,
-          collate: currentCollate,
-          invert_color: currentInvertColor,
-          nup: currentNup
-        })
-      });
-      const data = await res.json();
-      printBtn.disabled = false;
-      printBtn.innerHTML = `
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="6 9 6 2 18 2 18 9"></polyline>
-          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-          <rect x="6" y="14" width="12" height="8"></rect>
-        </svg>
-        Send to Canon Printer
-      `;
-
-      if (data.success || data.dispatch?.success) {
-        modalStudentName.textContent = studentName;
-        modalJobName.textContent = jobName;
-        modalInkSaved.textContent = `${data.metrics?.avg_ink_saved_pct || 50}% (${data.metrics?.est_ink_saved_ml || 0.1} mL)`;
-        modalPrinterIp.textContent = ip;
-        successModal.classList.add("active");
-        showToast("Print job dispatched to Canon hold queue!");
-      } else {
-        showToast(data.dispatch?.message || "Printer communication error", true);
-      }
-    } catch (err) {
-      printBtn.disabled = false;
-      printBtn.innerHTML = "Send to Canon Printer";
-      showToast("Print error: " + err.message, true);
-    }
-  });
-
-  // Batch Print All Queued Documents
-  if (batchPrintBtn) {
-    batchPrintBtn.addEventListener("click", async () => {
-      if (!uploadedDocs.length) return;
-
-      const studentName = studentNameInput.value.trim();
-      if (!studentName) {
-        studentNameInput.focus();
-        studentNameInput.style.borderColor = "#ff3b30";
-        setTimeout(() => studentNameInput.style.borderColor = "", 2000);
-        showToast("Please enter your Student Name so jobs show on the Canon screen!", true);
-        return;
-      }
-
-      saveCurrentDocState();
-      const isDuplex = duplexToggle.checked;
-      const copies = parseInt(copiesInput.value) || 1;
-      const ip = printerIpInput ? printerIpInput.value.trim() : printerIp;
-
-      batchPrintBtn.disabled = true;
-      batchPrintBtn.innerHTML = '<span class="spinner"></span> Dispatching All Jobs...';
-
-      const jobs = uploadedDocs.map((doc) => {
-        let pRange = doc.pageRange;
-        if (!pRange) {
-          pRange = (doc.selectedPages && doc.selectedPages.size === doc.total_pages) ? "all" : (doc.selectedPages ? Array.from(doc.selectedPages).sort((a,b)=>a-b).join(",") : "all");
-        }
-        return {
-          doc_id: doc.doc_id,
-          student_name: studentName,
-          job_name: doc.jobName || doc.clean_title,
-          ink_mode: currentMode,
-          page_range: pRange || "all",
-          duplex: isDuplex,
-          copies: copies,
-          printer_ip: ip,
-          binding: currentBinding,
-          collate: currentCollate,
-          invert_color: currentInvertColor,
-          nup: currentNup
+      for (const {title, task, count} of jobs) {
+        const progress = (i, total) => {
+          status.textContent = title + " · Processing page " + i + " of " + total;
         };
-      });
-
-      try {
-        const res = await fetch("/api/batch_print", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jobs: jobs })
-        });
-        const data = await res.json();
-        batchPrintBtn.disabled = false;
-        batchPrintBtn.innerHTML = `
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
-            <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
-          </svg>
-          Print All Queued Documents (<span id="batchCountBadge">${uploadedDocs.length}</span>)
-        `;
-
-        if (data.success || data.results?.some(r => r.success)) {
-          modalStudentName.textContent = studentName;
-          modalJobName.textContent = `${uploadedDocs.length} Documents`;
-          modalInkSaved.textContent = `Batch Eco Processing Complete`;
-          modalPrinterIp.textContent = ip;
-          successModal.classList.add("active");
-          showToast(`All ${uploadedDocs.length} print jobs queued for '${studentName}'!`);
-        } else {
-          showToast("Batch printing encountered an error", true);
+        try {
+          progress(1, count);
+          const {blob, metrics} = await engine.export(task, progress);
+          if (local) {
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = title + "_" + task.mode + "_inkyard.pdf";
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+            return;
+          }
+          status.textContent = "Sending " + title + " to the print gateway…";
+          const meta = {...options, job_id: jobId(), job_name: title, nup: task.nup,
+            pages: count, saving: metrics.avg_ink_saved_pct};
+          const response = await fetch("/api/print", {
+            method: "POST", body: blob, headers: {
+              "Content-Type": "application/pdf",
+              "Authorization": "Bearer " + token,
+              "X-InkYard-Job": encodeURIComponent(JSON.stringify(meta))
+            }
+          });
+          if ([401,403].includes(response.status)) throw Error("Check the print access code.");
+          if (response.status === 413) throw Error("PDF too large. Select fewer pages.");
+          const result = await response.json();
+          if (!response.ok || !result.success) throw Error(result.error || "Submission not confirmed.");
+          results.push({title, ok: true, detail: "Sent via " + result.protocol.toUpperCase()});
+        } catch (err) {
+          const reason = err instanceof TypeError || err instanceof SyntaxError ?
+            "Delivery uncertain. Check the printer before retrying." : err.message;
+          if (local) showToast(reason, true);
+          else results.push({title, ok: false, detail: reason});
         }
-      } catch (err) {
-        batchPrintBtn.disabled = false;
-        batchPrintBtn.textContent = `Print All Queued Documents (${uploadedDocs.length})`;
-        showToast("Batch print error: " + err.message, true);
       }
-    });
+      if (!local) {
+        const sent = results.filter(item => item.ok).length;
+        document.getElementById("resultHeading").textContent = sent + " of " + results.length + " sent";
+        document.getElementById("resultDetails").replaceChildren(...results.map(item => {
+          const line = document.createElement("p");
+          line.textContent = item.title + " — " + item.detail;
+          line.classList.toggle("job-error", !item.ok);
+          return line;
+        }));
+        successModal.classList.add("active");
+      }
+    } finally {
+      document.querySelector(".main-content").inert = false;
+      status.hidden = true;
+      busy = false;
+      localStatus.textContent = localHint();
+      refreshActions();
+    }
   }
 
-  // Download Processed PDF
-  downloadBtn.addEventListener("click", async () => {
-    if (!currentDoc) return;
+  updateEcoTicker();
+  printBtn.addEventListener("click", () => processSelection("print"));
+  downloadBtn.addEventListener("click", () => processSelection("download"));
+  batchPrintBtn.addEventListener("click", () => processSelection("batch"));
 
-    if (selectedPages.size === 0) {
-      showToast("Please select at least one page to download!", true);
-      return;
-    }
-
-    downloadBtn.disabled = true;
-    downloadBtn.textContent = "Processing PDF...";
-
-    const pageRange = pageRangeInput.value.trim() || (selectedPages.size === currentDoc.total_pages ? "all" : Array.from(selectedPages).sort((a,b)=>a-b).join(","));
-
-    try {
-      const res = await fetch("/api/download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          doc_id: currentDoc.doc_id,
-          ink_mode: currentMode,
-          page_range: pageRange,
-          clean_name: currentDoc.clean_title,
-          invert_color: currentInvertColor,
-          nup: currentNup
-        })
-      });
-
-      if (!res.ok) {
-        showToast("Download failed", true);
-        return;
-      }
-
-      const blob = await res.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = `${currentDoc.clean_title}_${currentMode}_inkyard.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(downloadUrl);
-      showToast("Ink-saved PDF downloaded!");
-    } catch (e) {
-      showToast("Download error: " + e.message, true);
-    } finally {
-      downloadBtn.disabled = false;
-      downloadBtn.innerHTML = `
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="7 10 12 15 17 10"></polyline>
-          <line x1="12" y1="15" x2="12" y2="3"></line>
-        </svg>
-        Download Processed PDF
-      `;
-    }
-  });
-
-  // =========================================================================
   // 9. Connect Device / QR Code Modal
   // =========================================================================
   function renderQrCode(targetUrl) {
@@ -1228,10 +1062,10 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const res = await fetch("/api/ads", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + accessCode.value.trim() },
           body: JSON.stringify(payload)
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({error: "Enter a print access code in Print Details."}));
         submitAdBtn.disabled = false;
         submitAdBtn.textContent = "Publish Notice";
 
@@ -1367,11 +1201,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  let toastTimer;
   function showToast(msg, isError = false) {
     if (!toast) return;
     toast.textContent = msg;
     toast.style.background = isError ? "rgba(255, 59, 48, 0.95)" : "rgba(29, 29, 31, 0.95)";
     toast.classList.add("active");
-    setTimeout(() => toast.classList.remove("active"), 3800);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("active"), 4800);
   }
 });
