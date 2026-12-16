@@ -50,7 +50,11 @@ class BrowserSmoke(unittest.TestCase):
             expect(page.locator("#accessCode")).to_have_count(0)
             language.select_option("en")
             expect(page.locator("#printerStatusText")).to_have_text("Server ready")
-            page.click("#directRoute")
+            expect(page.locator("#directRoute")).to_be_disabled()
+            page.locator("#directRoute").click(force=True)
+            expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#directPanel")).to_be_hidden()
+            self.assertFalse(any("/js/ipp.js" in u for u in urls))
             page.reload()
             expect(language).to_have_value("en")
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
@@ -123,8 +127,8 @@ class BrowserSmoke(unittest.TestCase):
             with page.expect_download() as download:
                 page.click("#downloadBtn")
             self.assertEqual(download.value.path().read_bytes(), original)
-            page.click("#directRoute")
-            expect(page.locator("#gatewayPanel")).to_be_hidden()
+            expect(page.locator("#directRoute")).to_be_disabled()
+            expect(page.locator("#gatewayPanel")).to_be_visible()
             page.context.set_offline(True)
             page.locator(".queue-item-name").first.click()
             with page.expect_download() as download:
@@ -190,7 +194,8 @@ class BrowserSmoke(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
             root = Path(folder)
-            archive = build(root / "static.zip")
+            # Exercise the dormant route only with a simulated printer.
+            archive = build(root / "static.zip", direct_ipp_enabled=True)
             with zipfile.ZipFile(archive) as bundle:
                 bundle.extractall(root / "site")
             origin = "http://127.0.0.1:" + str(serve(partial(Site, directory=str(root))))

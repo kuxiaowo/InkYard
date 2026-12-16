@@ -1,6 +1,6 @@
 # InkYard deployment
 
-The portal defaults to Server on every load and checks the gateway status. It starts in Simplified Chinese and remembers the language selected in the header on this browser. Switching to Direct IPP is manual, including on static deployments without a gateway.
+The portal defaults to Server on every load and checks the gateway status. It starts in Simplified Chinese and remembers the language selected in the header on this browser. Direct IPP is temporarily disabled in the browser. This does not affect the gateway protocol.
 
 ## Host configuration
 
@@ -10,7 +10,7 @@ The first preparation requires access to jsDelivr. For an offline campus host, s
 
 | Environment variable | Purpose |
 | --- | --- |
-| `INKYARD_IPP_URI` | Optional initial public IPP or IPPS printer URI for the Flask page. Users can edit it. Never include credentials. |
+| `INKYARD_IPP_URI` | Reserved for browser IPP when enabled. Never include credentials. |
 | `INKYARD_STATIC_ORIGIN` | Optional trusted static front-end origin, including scheme and non-default port, e.g. `https://portal.example.edu`. Allows that site to query gateway status and submit print jobs. |
 | `INKYARD_PRINTER_IP` | Fixed printer IPv4 address configured by the administrator. Leave unset for local processing only. |
 | `INKYARD_PRINT_TOKENS` | Legacy variable for notice publishing only. POST /api/ads requires a matching bearer token. Leave empty to disable publishing. |
@@ -35,11 +35,9 @@ Use a service manager and a trusted HTTPS reverse proxy. Forward the authorizati
 
 ## Direct IPP and static hosting
 
-Run `python build_static.py` and extract the ZIP to a static web host. The worker needs HTTP(S), JavaScript module and WASM MIME types. No Flask application is needed for direct IPP. Set a default printer with `--ipp-uri` and a separate optional gateway with `--gateway`. Only a trusted operator should configure the gateway origin. Without that flag, server mode expects the same origin to serve `/api/printer_status` and `/api/print`.
+Run `python build_static.py` and extract the ZIP to a static web host. The worker needs HTTP(S), JavaScript module and WASM MIME types. Printing requires a gateway while browser IPP is disabled. Configure a separate gateway with `--gateway`. Only a trusted operator should configure the gateway origin. Without that flag, server mode expects the same origin to serve `/api/printer_status` and `/api/print`.
 
-Check the exact IPP queue URI with the printer administrator. The printer must accept PDF and answer browser CORS preflight requests and IPP POSTs. Prefer IPPS. Allow LAN access in the browser when appropriate. If direct printing is blocked, choose Server manually. Avoid sending the job twice if the confirmation was lost.
-
-Direct submissions bypass gateway access rules and statistics. Enforce any required authorization on the printer or network. On shared networks, use trusted HTTPS and IPPS to protect document contents.
+On shared networks, use trusted HTTPS and IPPS to protect document contents.
 
 ## Server mode
 
@@ -54,7 +52,7 @@ On macOS, install gateway dependencies and run `./run_server_mac.sh` from the co
 ## Device verification
 
 1. With printing disabled, open a sample document. Confirm the preview and PDF download work.
-2. For Direct IPP, enter a URI and click Check connection. For Server, configure a printer, restart and reload the page. The display shows reachability of a print port. This does not verify PDF support, paper availability or printer authentication.
+2. Configure a printer, restart and reload the page. The display shows reachability of a print port. This does not verify PDF support, paper availability or printer authentication.
 3. Use a non-confidential test sheet to verify the intended queue, username, copies, binding, duplex and release behavior. LPD and RAW request hold using PJL. IPP and CUPS can print immediately. A printer may ignore hold, so require device-side release settings for confidential jobs.
 4. For CUPS, provide one unique queue whose device URI contains the exact configured IP as host. The gateway never substitutes the default printer. IPP uses HTTP on port 631 at `/ipp/print`. Protect the printer network separately from the browser HTTPS connection.
 
