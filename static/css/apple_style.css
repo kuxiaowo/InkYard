@@ -1182,6 +1182,9 @@ input:checked + .slider-round:before {
   margin-bottom: 0;
 }
 
+#connectModal #posterNote { margin: 0 0 12px; color: var(--text-secondary); }
+#printPosterBtn:disabled { opacity: .55; cursor: not-allowed; }
+
 .modal-actions-row {
   display: flex;
   gap: 10px;
@@ -1231,6 +1234,7 @@ input:checked + .slider-round:before {
   }
   body > :not(#connectModal),
   #connectModal .connect-modal-box > :not(.poster-only, .qr-wrapper, .connect-url-box),
+  #connectModal .campus-label-screen,
   #connectModal .connect-url-label,
   #connectModal .connect-url-row { display: none !important; }
 
@@ -1259,6 +1263,7 @@ input:checked + .slider-round:before {
     break-inside: avoid;
   }
   .poster-only { display: block; }
+  .direct-url .poster-only { display: inline; }
   .poster-masthead {
     display: flex;
     align-items: center;

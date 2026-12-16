@@ -78,6 +78,15 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(self.submit(**change).status_code, 400)
         self.send.assert_not_called()
 
+    def test_paper_sizes_and_legacy_jobs(self):
+        for choice in ("A5", "A4\\n", [], None, 4):
+            self.assertEqual(self.submit(paper=choice).status_code, 400)
+        self.send.assert_not_called()
+        for key, size in zip("abcd", ("auto", "A3", "A4", None)):
+            values = {} if size is None else {"paper": size}
+            self.assertEqual(self.submit(job_id=key * 32, **values).status_code, 200)
+            self.assertEqual(self.send.call_args.kwargs["paper"], size or "auto")
+
     def test_sheet_accounting_and_no_retained_files(self):
         result = self.submit()
         self.assertEqual(result.status_code, 200)
@@ -158,6 +167,16 @@ class RelayTests(unittest.TestCase):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_paper_selection_in_printer_protocols(self):
+        args = (b"test", "user", "doc")
+        self.assertNotIn(b"media", printer.build_ipp_print_request(*args))
+        self.assertNotIn(b"SET PAPER", printer.build_pjl_payload(*args))
+        for size, media in (("A3", b"iso_a3_297x420mm"), ("A4", b"iso_a4_210x297mm")):
+            self.assertIn(media, printer.build_ipp_print_request(*args, paper=size))
+            self.assertIn(b"SET PAPER = " + size.encode(), printer.build_pjl_payload(*args, paper=size))
+        with self.assertRaises(ValueError):
+            printer.build_pjl_payload(*args, paper="A4\r\n")
+
     def test_ipp_attributes_and_errors(self):
         payload = printer.build_ipp_print_request(b"test", "test", "test")
         self.assertIn(b"application/pdf\x02\x44\x00\x05sides", payload)

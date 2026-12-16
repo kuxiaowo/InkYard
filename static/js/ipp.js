@@ -44,6 +44,8 @@ const DirectIPP = (() => {
       attr(0x49, "document-format", "application/pdf");
       bytes.push(2);
       attr(0x21, "copies", u32(job.copies));
+      if (job.paper === "A4") attr(0x44, "media", "iso_a4_210x297mm");
+      if (job.paper === "A3") attr(0x44, "media", "iso_a3_297x420mm");
       attr(0x44, "sides", !job.duplex ? "one-sided" :
         job.binding === "short" ? "two-sided-short-edge" : "two-sided-long-edge");
       if (job.copies > 1) attr(0x44, "multiple-document-handling",

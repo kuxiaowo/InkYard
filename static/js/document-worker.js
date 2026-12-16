@@ -1,11 +1,12 @@
-// Loaded only when exporting selected pages or imposing multiple pages on A4.
+// Loaded only when exporting selected pages or fitting pages onto a sheet.
 import { PDFDocument, PDFName, PDFNumber } from "../runtime/pdf-lib-1.17.1/dist/pdf-lib.esm.min.js";
 
-function layout(first, nup) {
+function layout(first, nup, paper) {
   const landscape = first.width > first.height;
   const wide = nup === 2 ? !landscape : landscape;
-  const [width, height] = wide ? [842, 595] : [595, 842];
-  const cols = wide || nup === 4 ? 2 : 1;
+  const size = paper === "A3" ? [842, 1191] : [595, 842];
+  const [width, height] = wide ? size.reverse() : size;
+  const cols = nup === 1 ? 1 : wide || nup === 4 ? 2 : 1;
   const rows = nup / cols;
   const margin = 16, gap = nup === 2 ? 12 : 10;
   const w = (width - 2 * margin - gap * (cols - 1)) / cols;
@@ -57,8 +58,8 @@ async function printImage(number) {
   return (await response).data.image;
 }
 
-async function impose(output, source, indices, boxes, nup, report, maxBytes) {
-  const sheet = layout(boxes[indices[0]], nup);
+async function impose(output, source, indices, boxes, nup, paper, report, maxBytes) {
+  let sheet;
   const vector = [], forms = new Map(), raster = new Set();
   for (const index of indices) {
     const page = source.getPage(index);
@@ -74,7 +75,11 @@ async function impose(output, source, indices, boxes, nup, report, maxBytes) {
   let target, imageBytes = 0;
   for (const [i, index] of indices.entries()) {
     report(i + 1);
-    if (i % nup === 0) target = output.addPage(sheet.size);
+    if (i % nup === 0) {
+      // Single pages keep their individual orientation. N-up sheets stay consistent.
+      if (!sheet || nup === 1) sheet = layout(boxes[index], nup, paper);
+      target = output.addPage(sheet.size);
+    }
     const slot = sheet.slot(i % nup, boxes[index]);
     const item = forms.get(index);
     if (item) {
@@ -90,20 +95,20 @@ async function impose(output, source, indices, boxes, nup, report, maxBytes) {
   }
 }
 
-async function exportPdf({file, selected, boxes, nup, maxPdfBytes}) {
+async function exportPdf({file, selected, boxes, nup, paper, maxPdfBytes}) {
   const source = await PDFDocument.load(await file.arrayBuffer(), {updateMetadata: false});
   if (source.getPageCount() !== boxes.length) throw Error("Page count mismatch");
   const output = await PDFDocument.create();
   const indices = selected.map(number => number - 1);
   const report = i => self.postMessage({progress: [i, selected.length]});
-  if (nup === 1) {
+  if (nup === 1 && paper === "auto") {
     const pages = await output.copyPages(source, indices);
     pages.forEach((page, i) => {
       output.addPage(page);
       report(i + 1);
     });
   } else {
-    await impose(output, source, indices, boxes, nup, report, maxPdfBytes);
+    await impose(output, source, indices, boxes, nup, paper, report, maxPdfBytes);
   }
   const bytes = await output.save({useObjectStreams: false, updateFieldAppearances: false});
   if (bytes.length > maxPdfBytes) throw Error("Output too large. Select fewer pages.");

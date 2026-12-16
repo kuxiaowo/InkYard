@@ -29,7 +29,7 @@ def build(output, gateway="", ipp_uri="", *, direct_ipp_enabled=False):
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as bundle:
         bundle.writestr("index.html", html)
         bundle.write(ROOT / "static/css/apple_style.css", "static/css/apple_style.css")
-        for name in ("qrcode.min.js", "i18n.js", "app.js", "documents.js", "document-worker.js", "ipp.js"):
+        for name in ("qrcode.min.js", "i18n.js", "app.js", "documents.js", "document-worker.js", "poster.js", "ipp.js"):
             bundle.write(ROOT / "static/js" / name, "static/js/" + name)
         for name in LOCK:
             bundle.write(RUNTIME / name, "static/runtime/" + name)

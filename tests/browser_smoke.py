@@ -81,13 +81,24 @@ class BrowserSmoke(unittest.TestCase):
             expect(page.locator("#qrCanvasContainer canvas")).to_have_count(1)
             expect(page.locator("#connectModalUrl")).to_have_text(public_url)
             expect(page.locator("#campusUrl")).to_have_text(url + "/")
+            expect(page.locator(".poster-heading h1")).to_have_text("Scan to print a PDF")
+            page.click("#closeConnectModalBtn")
+            language.select_option("zh-CN")
+            page.click("#openConnectBtn")
+            expect(page.locator(".campus-label-screen")).to_have_text("校内直达")
             page.emulate_media(media="print")
             expect(page.locator("#posterDomain")).to_have_text("print.example.edu")
             expect(page.locator("#campusUrl")).to_be_visible()
             expect(page.locator("#copyUrlBtn")).to_be_hidden()
+            poster = page.locator("#connectModal").inner_text()
+            for label in ("Scan to print a PDF", "Campus link", "Join campus Wi-Fi", "Confirm and print"):
+                self.assertIn(label, poster)
+            self.assertNotRegex(poster, r"[一-鿿]")
             page.emulate_media(media="screen")
+            expect(page.locator(".campus-label-screen")).to_be_visible()
             page.click("#closeConnectModalBtn")
-            expect(language).to_have_value("en")
+            expect(language).to_have_value("zh-CN")
+            language.select_option("en")
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#printerStatusText")).to_have_text("Server ready")
             language.select_option("zh-CN")
@@ -257,7 +268,63 @@ class BrowserSmoke(unittest.TestCase):
             with export(1, "4, 2, 2") as result:
                 self.assertEqual([p.rotation for p in result], [90, 270])
                 self.assertEqual(result[0].rect.width, 381)
+            page.select_option("#paperSize", "A3")
+            with export(1, "1,2") as result:
+                self.assertEqual(result[0].rect, pymupdf.Rect(0, 0, 842, 1191))
+                self.assertEqual(result[1].rect, pymupdf.Rect(0, 0, 1191, 842))
+                self.assertIn("Page 2", result[1].get_text())
+            with export(4, "1-4") as result:
+                self.assertEqual(result[0].rect, pymupdf.Rect(0, 0, 842, 1191))
+                self.assertEqual(result[0].get_text().count("中文测试"), 4)
+            page.select_option("#paperSize", "A4")
+            with export(1, "1,2") as result:
+                self.assertEqual(result[0].rect, pymupdf.Rect(0, 0, 595, 842))
+                self.assertEqual(result[1].rect, pymupdf.Rect(0, 0, 842, 595))
             self.assertFalse(posts)
+            browser.close()
+
+    def test_poster_uses_gateway_without_an_upload(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            app.config, TESTING=True, DATABASE=Path(folder) / "jobs.sqlite3",
+            PRINTER_IP="192.0.2.1", PROTOCOL="ipp",
+        ), patch.dict(os.environ, INKYARD_PORTAL_URL="https://print.example.edu"), \
+                patch("server.printer_status", return_value={"ip": "192.0.2.1", "ports": {"631": True}}), \
+                patch("server.dispatch_print_job", return_value={"success": True}) as printer, \
+                sync_playwright() as pw:
+            server = make_server("127.0.0.1", 0, app, threaded=True)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            browser = pw.chromium.launch(channel="chrome")
+            page = browser.new_page()
+            page.add_init_script("window.print = () => { window.usedPrintDialog = true; }")
+            page.goto(f"http://127.0.0.1:{server.server_port}/")
+            page.locator("#brandLogo").click(click_count=5)
+            expect(page.locator("#easterEggModal")).to_be_visible()
+            if (Path(app.static_folder) / "images/signature.png").is_file():
+                page.locator(".easter-signature-img").evaluate("img => img.decode()")
+            page.click("#closeEasterEggBtn")
+            page.fill("#copiesInput", "4")
+            for i, (paper, width) in enumerate([("A4", 595), ("A3", 842)]):
+                if i:
+                    page.select_option("#paperSize", paper)
+                page.click("#openConnectBtn")
+                expect(page.locator("#printPosterBtn")).to_be_enabled()
+                page.locator("#printPosterBtn").evaluate("btn => {btn.click(); btn.click()}")
+                expect(page.locator("#successModal")).to_be_visible(timeout=15000)
+                self.assertEqual(printer.call_count, i + 1)
+                job = printer.call_args
+                self.assertEqual(job.kwargs["paper"], paper)
+                self.assertEqual(job.kwargs["copies"], 1)
+                self.assertFalse(job.kwargs["duplex"])
+                with pymupdf.open(stream=job.args[0], filetype="pdf") as pdf:
+                    self.assertEqual(len(pdf), 1)
+                    self.assertAlmostEqual(pdf[0].rect.width, width, delta=1)
+                    self.assertIn("print.example.edu", pdf[0].get_text())
+                    self.assertIn("Campus link", pdf[0].get_text())
+                    self.assertEqual(len(pdf[0].get_images()), 1)
+                page.click("#closeModalBtn")
+            self.assertFalse(page.evaluate("window.usedPrintDialog"))
             browser.close()
 
     def test_static_site_to_cross_origin_ipp(self):

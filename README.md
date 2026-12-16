@@ -32,7 +32,9 @@ Install the dependencies as above and run `python server.py`. The portal also wo
 
 Opening, previewing and downloading PDFs do not upload them. Server printing sends the PDF and job details to the gateway, which validates the job and relays it in memory. The gateway records submission statistics in SQLite. Printers, proxies and system queues may retain copies.
 
-Select up to 20 PDFs totaling 100 MiB, up to 500 pages per file. Encrypted files are unsupported. Printing all pages one-up preserves the original PDF bytes, including metadata. Two-up and four-up keep vector page content where possible. Pages with printable annotations are rendered to an image during imposition so the annotations are included. The preview shows individual pages. Download the output to inspect imposed A4 sheets.
+Select up to 20 PDFs totaling 100 MiB, up to 500 pages per file. Encrypted files are unsupported. With automatic paper sizing, printing all pages one-up preserves the original PDF bytes, including metadata. Multi-page layouts default to A4. Selecting A4 or A3 fits pages proportionally on the selected paper and requests matching media from the printer. Two-up and four-up keep vector page content where possible. Pages with printable annotations are rendered to an image during imposition so the annotations are included. The preview shows individual pages. Download the output to inspect the final sheets.
+
+The QR poster button generates an English PDF locally and sends one single-sided copy through the gateway. Automatic sizing uses A4 for posters. The button works without an uploaded document or local printer driver.
 
 ## Tests
 

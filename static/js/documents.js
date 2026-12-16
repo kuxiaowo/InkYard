@@ -1,6 +1,6 @@
 // PDF.js parses the queue in one shared worker. Only edited exports need pdf-lib.
 const pdfRoot = new URL("../runtime/pdfjs-dist-6.5.438/", document.currentScript.src).href;
-const exportWorkerURL = new URL("document-worker.js?v=20261216-pdf1", document.currentScript.src);
+const exportWorkerURL = new URL("document-worker.js?v=20261216-pdf7", document.currentScript.src);
 const maxPdfBytes = 100 * 1024 * 1024;
 
 class DocumentQueue {
@@ -118,7 +118,7 @@ class DocumentQueue {
     }
   }
 
-  async run({op, file, id, page, pages, nup}, progress) {
+  async run({op, file, id, page, pages, nup, paper = "auto"}, progress) {
     if (op === "open") return this.open(file);
     const doc = this.docs.get(id);
     if (!doc) throw Error("Document closed");
@@ -140,13 +140,13 @@ class DocumentQueue {
     }
     const selected = [...selectedRange(pages, doc.pdf.numPages)].sort((a, b) => a - b);
     if (!selected.length || ![1, 2, 4].includes(nup)) throw Error("Unable to export this PDF.");
-    if (nup === 1 && selected.length === doc.pdf.numPages) {
+    if (nup === 1 && paper === "auto" && selected.length === doc.pdf.numPages) {
       return {blob: doc.file.slice(0, doc.file.size, "application/pdf")};
     }
-    return this.edit(doc, selected, nup, progress);
+    return this.edit(doc, selected, nup, paper, progress);
   }
 
-  edit(doc, selected, nup, progress) {
+  edit(doc, selected, nup, paper, progress) {
     return new Promise((resolve, reject) => {
       const editor = this.editor ??= new Worker(exportWorkerURL, {type: "module"});
       const fail = message => {
@@ -170,7 +170,7 @@ class DocumentQueue {
         if (data.error) reject(Error(data.error));
         else resolve({blob: data.blob});
       };
-      editor.postMessage({file: doc.file, boxes: doc.boxes, selected, nup, maxPdfBytes});
+      editor.postMessage({file: doc.file, boxes: doc.boxes, selected, nup, paper, maxPdfBytes});
     });
   }
 

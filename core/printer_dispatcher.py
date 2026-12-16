@@ -18,6 +18,9 @@ import urllib.request
 from urllib.parse import urlsplit
 
 
+IPP_MEDIA = {"A4": "iso_a4_210x297mm", "A3": "iso_a3_297x420mm"}
+
+
 class PrintRejected(RuntimeError):
     """A definite refusal before the printer accepted this job."""
 
@@ -61,7 +64,8 @@ def build_pjl_payload(
     duplex: bool = True,
     copies: int = 1,
     binding: str = "long",
-    collate: bool = True
+    collate: bool = True,
+    paper: str = "auto",
 ) -> bytes:
     """
     Wrap PDF in standard PJL (Printer Job Language) header and trailer.
@@ -75,12 +79,16 @@ def build_pjl_payload(
     clean_student = " ".join((student_name or "Student").split()).strip()
     clean_job = " ".join((job_name or "Document.pdf").split()).strip()
     
+    if paper != "auto" and paper not in IPP_MEDIA:
+        raise ValueError("Invalid paper size")
+    paper_command = "" if paper == "auto" else f"@PJL SET PAPER = {paper}\r\n"
     pjl_header = (
         f"\x1b%-12345X@PJL\r\n"
         f'@PJL SET USERNAME = "{clean_student}"\r\n'
         f'@PJL SET JOBNAME = "{clean_job}"\r\n'
         f"@PJL SET COPIES = {copies}\r\n"
         f"@PJL SET QTY = {copies}\r\n"
+        f"{paper_command}"
         f"@PJL SET DUPLEX = {duplex_val}\r\n"
         f"@PJL SET BINDING = {binding_val}\r\n"
         f"@PJL SET COLLATE = {collate_val}\r\n"
@@ -104,7 +112,8 @@ def send_via_lpd(
     queue: str = "print",
     timeout: float = 10.0,
     binding: str = "long",
-    collate: bool = True
+    collate: bool = True,
+    paper: str = "auto",
 ) -> dict:
     """
     Send job via Line Printer Daemon (LPD) protocol RFC 1179.
@@ -118,7 +127,7 @@ def send_via_lpd(
     job_id = f"{secrets.randbelow(1000):03d}"
     
     # Request duplex, binding, collate and hold when supported by the printer.
-    payload = build_pjl_payload(pdf_bytes, student_name, job_name, duplex, copies, binding=binding, collate=collate)
+    payload = build_pjl_payload(pdf_bytes, student_name, job_name, duplex, copies, binding=binding, collate=collate, paper=paper)
     
     # Build LPD control file content (RFC 1179: 'l' for binary raw print stream)
     cf_lines = [
@@ -199,12 +208,13 @@ def send_via_raw_socket(
     port: int = 9100,
     timeout: float = 10.0,
     binding: str = "long",
-    collate: bool = True
+    collate: bool = True,
+    paper: str = "auto",
 ) -> dict:
     """
     Send job via RAW JetDirect socket (Port 9100) with PJL header.
     """
-    payload = build_pjl_payload(pdf_bytes, student_name, job_name, duplex, copies, binding=binding, collate=collate)
+    payload = build_pjl_payload(pdf_bytes, student_name, job_name, duplex, copies, binding=binding, collate=collate, paper=paper)
     
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(timeout)
@@ -230,7 +240,8 @@ def send_via_cups_cli(
     printer_name: str = None,
     printer_ip: str = "192.0.2.1",
     binding: str = "long",
-    collate: bool = True
+    collate: bool = True,
+    paper: str = "auto",
 ) -> dict:
     """
     Send job via macOS / Linux CUPS CLI (`lp`).
@@ -261,6 +272,7 @@ def send_via_cups_cli(
         "-U", student_name,
         "-n", str(copies),
         "-o", f"sides={sides_val}",
+        *(["-o", f"media={paper}"] if paper != "auto" else []),
         "-o", f"Collate={'True' if collate else 'False'}",
         "-"
     ]
@@ -284,7 +296,8 @@ def build_ipp_print_request(
     copies: int = 1,
     ip: str = "192.0.2.1",
     binding: str = "long",
-    collate: bool = True
+    collate: bool = True,
+    paper: str = "auto",
 ) -> bytes:
     """
     Construct binary IPP 2.0 Print-Job request (RFC 8010 / RFC 2910).
@@ -330,6 +343,8 @@ def build_ipp_print_request(
         sides_val = "two-sided-long-edge"
     body += b"\x02"  # job-attributes-tag
     body += add_attr(0x44, "sides", sides_val)
+    if paper != "auto":
+        body += add_attr(0x44, "media", IPP_MEDIA[paper])
     body += add_attr(0x21, "copies", copies)
     handling = "separate-documents-collated-copies" if collate else "separate-documents-uncollated-copies"
     body += add_attr(0x44, "multiple-document-handling", handling)
@@ -349,12 +364,13 @@ def send_via_ipp(
     ip: str = "192.0.2.1",
     timeout: float = 10.0,
     binding: str = "long",
-    collate: bool = True
+    collate: bool = True,
+    paper: str = "auto",
 ) -> dict:
     """
     Send job via Internet Printing Protocol (IPP) over HTTP port 631.
     """
-    req_data = build_ipp_print_request(pdf_bytes, student_name, job_name, duplex, copies, ip, binding=binding, collate=collate)
+    req_data = build_ipp_print_request(pdf_bytes, student_name, job_name, duplex, copies, ip, binding=binding, collate=collate, paper=paper)
     url = f"http://{ip}:631/ipp/print"
     
     req = urllib.request.Request(
@@ -384,12 +400,14 @@ def send_via_ipp(
 
 
 def dispatch_print_job(pdf_bytes, student_name, job_name, duplex, copies, printer_ip,
-                       preferred_protocol, binding, collate):
+                       preferred_protocol, binding, collate, paper="auto"):
     """Submit once. A timeout after transmission cannot safely be retried."""
     routes = {"lpd": send_via_lpd, "socket": send_via_raw_socket,
               "ipp": send_via_ipp, "cups": send_via_cups_cli}
+    if paper != "auto" and paper not in IPP_MEDIA:
+        raise ValueError("Invalid paper size")
     if preferred_protocol not in routes:
         raise ValueError("No supported print protocol selected")
     target = {"printer_ip" if preferred_protocol == "cups" else "ip": printer_ip}
     return routes[preferred_protocol](pdf_bytes, student_name, job_name, duplex, copies,
-                                      binding=binding, collate=collate, **target)
+                                      binding=binding, collate=collate, paper=paper, **target)

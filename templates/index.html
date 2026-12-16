@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
   <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
-  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261216-pdf5">
+  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261216-pdf7">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -218,6 +218,15 @@
             <input type="text" id="jobName" class="apple-input">
           </div>
 
+          <div class="form-group">
+            <label class="form-label" for="paperSize" data-en="Paper size">纸张尺寸</label>
+            <select class="apple-input" id="paperSize">
+              <option value="auto" data-en="Auto (original size, A4 for N-up)">自动（原尺寸，拼版用 A4）</option>
+              <option value="A4">A4 · 210 × 297 mm</option>
+              <option value="A3">A3 · 297 × 420 mm</option>
+            </select>
+          </div>
+
           <!-- Duplex Card (Defaulted ON) -->
           <div class="duplex-toggle-card">
             <div class="duplex-text">
@@ -380,16 +389,16 @@
         连接校园网后，扫描二维码或打开下方链接。
       </p>
 
-      <header class="poster-only poster-heading">
+      <header lang="en" class="poster-only poster-heading">
         <div class="poster-masthead">
           <strong>
             {{ brand_icon() }}
             InkYard
           </strong>
-          <span data-en="Campus printing">校园自助打印</span>
+          <span data-zh="校园自助打印">Campus printing</span>
         </div>
-        <h1><span data-en="Scan to print a">扫码打印</span> <b>PDF</b></h1>
-        <p data-en="Print from your phone or computer without installing a driver.">手机、电脑均可使用，无需安装驱动</p>
+        <h1><span data-zh="扫码打印">Scan to print a</span> <b>PDF</b></h1>
+        <p data-zh="手机、电脑均可使用，无需安装驱动">Print from your phone or computer without installing a driver.</p>
       </header>
 
       <div class="qr-wrapper">
@@ -404,23 +413,24 @@
           <button class="nav-btn" id="copyUrlBtn" data-en="Copy Link">复制链接</button>
         </div>
         <div class="direct-url" hidden>
-          <span data-en="Campus link">校内直达</span>
+          <span class="campus-label-screen" data-en="Campus link">校内直达</span>
+          <span class="poster-only" lang="en">Campus link</span>
           <span id="campusUrl" dir="ltr"></span>
         </div>
       </div>
 
-      <footer class="poster-only poster-steps">
+      <footer lang="en" class="poster-only poster-steps">
         <div>
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 11Q16-1 30 11M6.5 16Q16 8 25.5 16M11 21q5-4 10 0"/><circle cx="16" cy="26" r="2" fill="currentColor" stroke="none"/></svg>
-          <span data-en="Join campus Wi-Fi">连接校园网</span>
+          <span data-zh="连接校园网">Join campus Wi-Fi</span>
         </div>
         <div>
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M19 3H8a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V10l-7-7v7h7M16 24V14m-4 4 4-4 4 4"/></svg>
-          <span data-en="Choose a PDF">选择 PDF</span>
+          <span data-zh="选择 PDF">Choose a PDF</span>
         </div>
         <div>
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 10V3h16v7M8 23H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h22a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3M8 18h16v11H8zM23 14h1M13 23h6"/></svg>
-          <span data-en="Confirm and print">确认打印</span>
+          <span data-zh="确认打印">Confirm and print</span>
         </div>
       </footer>
 
@@ -429,9 +439,10 @@
         <div class="device-tip-item" data-en="On Windows or Mac, open the link in Chrome or Edge. No printer driver is needed.">在 Windows 或 Mac 上用 Chrome 或 Edge 打开，无需安装打印机驱动。</div>
       </div>
 
+      <p id="posterNote" class="route-note" role="status"></p>
       <div class="modal-actions-row">
-        <button class="btn-secondary-apple" id="printPosterBtn">
-          <span data-en="🖨️ Print QR poster">🖨️ 打印二维码海报</span>
+        <button type="button" class="btn-secondary-apple" id="printPosterBtn" disabled>
+          <span data-en="🖨️ Print QR poster">🖨️ 打印英文海报</span>
         </button>
         <button class="btn-primary-apple" id="closeConnectModalBtn" data-en="Done">完成</button>
       </div>
@@ -488,6 +499,12 @@
         <span>✨</span><span>🌟</span><span>✨</span>
       </div>
       <h2 class="easter-egg-title">InkYard</h2>
+      {% if has_signature %}
+      <div class="easter-signature-card">
+        <img class="easter-signature-img" loading="lazy" src="./static/images/signature.png"
+             alt="Marquant Vahram 的签名" data-en-alt="Signature of Marquant Vahram">
+      </div>
+      {% endif %}
       <p class="easter-egg-caption"><span data-en="Created by">设计与开发</span> <strong>Marquant Vahram</strong></p>
       <p class="easter-egg-sub" data-en="Designed for effortless, sustainable campus printing.">让校园打印更简单、更节约。</p>
       <button class="btn-primary-apple" id="closeEasterEggBtn" style="margin-top: 18px; width: 100%;" data-en="Done">完成</button>
@@ -499,10 +516,10 @@
   <div class="toast-notice" id="toast"></div>
 
   <script src="./static/js/i18n.js?v=20261216-pdf1"></script>
-  <script src="./static/js/documents.js?v=20261216-pdf1"></script>
+  <script src="./static/js/documents.js?v=20261216-pdf7"></script>
   {% if direct_ipp_enabled %}
-  <script src="./static/js/ipp.js"></script>
+  <script src="./static/js/ipp.js?v=20261216-pdf7"></script>
   {% endif %}
-  <script src="./static/js/app.js?v=20261216-pdf5"></script>
+  <script src="./static/js/app.js?v=20261216-pdf7"></script>
 </body>
 </html>
