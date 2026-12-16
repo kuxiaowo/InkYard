@@ -953,8 +953,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 9. Connect Device / QR Code Modal
   // =========================================================================
-  const portalUrl = connectModalUrl.value.trim() || location.origin + location.pathname;
-  connectModalUrl.value = portalUrl;
+  const portalUrl = window.location.origin;
+  connectModalUrl.textContent = portalUrl;
 
   openConnectBtn.addEventListener("click", () => {
     connectModal.classList.add("active");
@@ -974,16 +974,19 @@ document.addEventListener("DOMContentLoaded", () => {
     connectModal.classList.remove("active");
   });
 
-  if (copyUrlBtn) copyUrlBtn.addEventListener("click", async () => {
-    if (connectModalUrl) {
-      connectModalUrl.select();
-      try {
-        if (navigator.clipboard) await navigator.clipboard.writeText(portalUrl);
-        else if (!document.execCommand("copy")) throw Error("Copy unavailable");
-        showToast("Portal link copied to clipboard!");
-      } catch {
-        showToast("Copy the selected link manually.", false, "请手动复制已选中的网址。");
+  copyUrlBtn.addEventListener("click", async () => {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(portalUrl);
+      else {
+        // Campus HTTP pages may lack the Clipboard API.
+        window.getSelection().selectAllChildren(connectModalUrl);
+        if (!document.execCommand("copy")) throw Error("Copy unavailable");
+        window.getSelection().removeAllRanges();
       }
+      showToast("Portal link copied to clipboard!");
+    } catch {
+      window.getSelection().selectAllChildren(connectModalUrl);
+      showToast("Copy the selected link manually.", false, "请手动复制已选中的网址。");
     }
   });
 

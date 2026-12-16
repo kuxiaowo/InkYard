@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
   <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/apple_style.css') }}?v=20261216-pdf2">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/apple_style.css') }}?v=20261216-pdf3">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -379,9 +379,9 @@
       </div>
 
       <div class="connect-url-box">
-        <label for="connectModalUrl" class="connect-url-label" data-en="🌐 Portal URL">🌐 打印网址</label>
+        <span class="connect-url-label" data-en="🌐 Portal URL">🌐 打印网址</span>
         <div class="connect-url-row">
-          <input type="text" id="connectModalUrl" class="apple-input-mono" readonly value="{{ portal_url }}">
+          <span id="connectModalUrl" class="portal-url" dir="ltr"></span>
           <button class="nav-btn" id="copyUrlBtn" data-en="Copy Link">复制链接</button>
         </div>
       </div>
@@ -465,6 +465,6 @@
   {% if direct_ipp_enabled %}
   <script src="{{ url_for('static', filename='js/ipp.js') }}"></script>
   {% endif %}
-  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261216-pdf2"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261216-pdf3"></script>
 </body>
 </html>
