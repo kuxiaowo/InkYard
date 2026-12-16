@@ -165,7 +165,8 @@ document.addEventListener("DOMContentLoaded", () => {
     ippUri.required = direct;
     canPrint = direct;
     checking = false;
-    checkIpp.disabled = false;
+    checkIpp.disabled = !direct;
+    ippUri.disabled = !direct;
     refreshActions();
     if (direct) {
       resetHint();
@@ -227,9 +228,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  checkIpp.addEventListener("click", () => verifyDirect());
-  ippUri.addEventListener("input", () => selectRoute(true));
-  directRoute.addEventListener("click", () => selectRoute(true));
+  if (!directRoute.disabled) {
+    checkIpp.addEventListener("click", () => verifyDirect());
+    ippUri.addEventListener("input", () => selectRoute(true));
+    directRoute.addEventListener("click", () => selectRoute(true));
+  }
   serverRoute.addEventListener("click", () => selectRoute(false));
   selectRoute(false);
 

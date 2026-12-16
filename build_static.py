@@ -8,7 +8,7 @@ from jinja2 import Environment, FileSystemLoader
 from setup_runtime import LOCK, ROOT, RUNTIME, prepare
 
 
-def build(output, gateway="", ipp_uri=""):
+def build(output, gateway="", ipp_uri="", *, direct_ipp_enabled=False):
     gateway = gateway.rstrip("/")
     if gateway:
         url = urlsplit(gateway)
@@ -22,7 +22,7 @@ def build(output, gateway="", ipp_uri=""):
     prepare()
     template = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=True)
     html = template.get_template("index.html").render(
-        portal_url="", gateway_url=gateway, ipp_uri=ipp_uri,
+        portal_url="", gateway_url=gateway, ipp_uri=ipp_uri, direct_ipp_enabled=direct_ipp_enabled,
         url_for=lambda endpoint, filename: "./static/" + filename,
     )
     output = Path(output)

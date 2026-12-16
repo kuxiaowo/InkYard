@@ -1821,7 +1821,12 @@ input:checked + .slider-round:before {
   box-sizing: border-box;
 }
 
-.segment-btn:hover {
+.segment-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.segment-btn:enabled:hover {
   color: var(--text-primary);
 }
 
