@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
-  <title>InkYard — Apple-Style Eco Print Portal</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/apple_style.css') }}">
+  <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/apple_style.css') }}?v=20261216-zh2">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -28,7 +28,7 @@
 <body>
   <!-- Apple Top Navigation Bar -->
   <header class="apple-nav">
-    <div class="nav-brand" id="brandLogo" role="button" tabindex="0" title="InkYard — Campus Eco Print Portal (Click 5x for Easter Egg)">
+    <div class="nav-brand" id="brandLogo" role="button" tabindex="0" title="InkYard 校园打印（点击五次查看彩蛋）" data-en-title="InkYard — Campus Print Portal (Click 5x for Easter Egg)">
       <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
         <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -38,36 +38,41 @@
     </div>
     
     <div class="nav-right">
+      <select id="language" aria-label="界面语言 / Language" class="language-picker">
+        <option value="zh-CN" lang="zh-CN">简体中文</option>
+        <option value="en" lang="en">English</option>
+      </select>
       <!-- Dark / Light Mode Manual Toggle Segment -->
-      <div class="theme-segmented-control" id="themeSwitcher" title="Switch Theme">
-        <button type="button" class="theme-segment-btn" data-theme="light" id="themeLightBtn" title="Light Mode">☀️</button>
-        <button type="button" class="theme-segment-btn" data-theme="dark" id="themeDarkBtn" title="Dark Mode">🌙</button>
-        <button type="button" class="theme-segment-btn active" data-theme="auto" id="themeAutoBtn" title="Follow System">⚙️</button>
+      <div class="theme-segmented-control" id="themeSwitcher" title="切换主题" data-en-title="Switch Theme">
+        <button type="button" class="theme-segment-btn" data-theme="light" id="themeLightBtn" title="浅色模式" data-en-title="Light Mode">☀️</button>
+        <button type="button" class="theme-segment-btn" data-theme="dark" id="themeDarkBtn" title="深色模式" data-en-title="Dark Mode">🌙</button>
+        <button type="button" class="theme-segment-btn active" data-theme="auto" id="themeAutoBtn" title="跟随系统" data-en-title="Follow System">⚙️</button>
       </div>
 
-      <div class="status-pill" id="printerStatusPill" title="Network status of the school Canon printer">
-        <span class="status-dot" id="printerStatusDot"></span>
-        <span id="printerStatusText">Checking gateway…</span>
+      <div class="status-pill" id="printerStatusPill" title="打印连接状态" data-en-title="Print connection">
+        <span class="status-dot pending" id="printerStatusDot"></span>
+        <span id="printerStatusText">正在检查服务器…</span>
       </div>
-      <button class="nav-btn" id="openConnectBtn" title="Scan QR Code or connect from iPad, Mac, Windows">📱 Connect iPad / QR</button>
-      <button class="nav-btn" id="openStatsBtn">Impact Stats</button>
+      <button class="nav-btn" id="openConnectBtn" title="扫码或复制链接，在其他设备上打开" data-en-title="Scan QR Code or connect from iPad, Mac, Windows" data-en="📱 Connect / QR">📱 扫码连接</button>
+      <button class="nav-btn" id="openStatsBtn" hidden data-en="Server stats">打印统计</button>
     </div>
   </header>
 
   <!-- Main Content Area -->
   <main class="main-content">
     <section class="hero">
-      <h1 class="hero-title">Print smarter. Save ink.</h1>
+      <h1 class="hero-title" data-en="Preview and print PDFs.">预览并打印 PDF</h1>
       <p class="hero-subtitle">
-        Preview and save a PDF on this device. Only the finished PDF and job details go to the print gateway when you print.
+        <span id="serverSubtitle" data-en="Preview and select pages on this device. Send the final PDF through the server.">在本机预览和选页，通过服务器发送最终 PDF</span>
+        <span id="directSubtitle" data-en="Preview and select pages on this device. Print directly via IPP." hidden>在本机预览和选页，IPP 直连打印</span>
       </p>
       
       <!-- Network Access Pill -->
-      <div class="network-badge" id="networkBadge" title="Tap to copy link for iPad or another laptop">
+      <div class="network-badge" id="networkBadge" title="点击复制链接" data-en-title="Tap to copy link for iPad or another laptop">
         <span class="badge-icon">🌐</span>
-        <span>Classroom Portal:</span>
+        <span data-en="Classroom Portal:">打印网址</span>
         <strong id="heroPortalUrl">{{ portal_url }}</strong>
-        <span class="badge-action">Copy Link</span>
+        <span class="badge-action" data-en="Copy Link">复制链接</span>
       </div>
     </section>
 
@@ -77,20 +82,20 @@
         <div class="apple-card sidebar-card">
           <div class="sidebar-header">
             <div class="sidebar-title-row">
-              <h3 class="sidebar-title">Pages</h3>
-              <span class="sidebar-count" id="sidebarPageCount">0 pages</span>
+              <h3 class="sidebar-title" data-en="Pages">页码</h3>
+              <span class="sidebar-count" id="sidebarPageCount" data-en="0 pages">0 页</span>
             </div>
             <div class="sidebar-actions">
-              <button type="button" class="sidebar-action-btn" id="selectAllPagesBtn">Select All</button>
+              <button type="button" class="sidebar-action-btn" id="selectAllPagesBtn" data-en="Select All">全选</button>
               <span class="sidebar-action-sep">•</span>
-              <button type="button" class="sidebar-action-btn" id="deselectAllPagesBtn">Deselect All</button>
+              <button type="button" class="sidebar-action-btn" id="deselectAllPagesBtn" data-en="Deselect All">取消全选</button>
             </div>
           </div>
 
           <!-- Empty State -->
           <div class="sidebar-empty" id="sidebarEmptyState">
             <div class="sidebar-empty-icon">📑</div>
-            <p>Open a file to select pages</p>
+            <p data-en="Open a file to select pages">打开 PDF 后可在这里选页</p>
           </div>
 
           <!-- Vertical Scrollable Gallery of Page Thumbnails -->
@@ -100,13 +105,13 @@
         </div>
       </aside>
 
-      <!-- Center Column: File Drop & Queue, Mode Selection, and Live Preview -->
+      <!-- Center Column: File Drop & Queue, and Live Preview -->
       <div class="col-left">
         <!-- Card 1: Upload Zone & Document Queue -->
         <div class="apple-card">
           <div class="card-header">
-            <h2 class="card-title">1. Document</h2>
-            <span class="badge-subtle" id="queueBadge" style="display: none;">1 file ready</span>
+            <h2 class="card-title" data-en="1. Document">1. 选择文件</h2>
+            <span class="badge-subtle" id="queueBadge" style="display: none;" data-en="1 file ready">已添加 1 个文件</span>
           </div>
           
           <!-- Apple Minimalist Upload Drop Zone -->
@@ -120,27 +125,20 @@
               </svg>
             </div>
             <div class="drop-text-primary">
-              Drop your files here, or <span class="browse-link">browse</span>
+              <span data-en="Drop PDFs here, or">拖放 PDF 到这里，或</span> <span class="browse-link" data-en="browse">选择文件</span>
             </div>
-            <div class="drop-text-secondary">
-              Open up to 20 files · 100 MiB combined
+            <div class="drop-text-secondary" data-en="PDF only · Up to 20 files · 100 MiB combined">
+              仅支持 PDF · 最多 20 个文件 · 合计不超过 100 MiB
             </div>
-            <div class="drop-format-pills">
-              <span class="format-pill">PDF</span>
-              <span class="format-pill">Pages</span>
-              <span class="format-pill">Word (DOCX)</span>
-              <span class="format-pill">PowerPoint</span>
-              <span class="format-pill">Images</span>
-            </div>
-            <input type="file" id="fileInput" class="hidden-input" multiple accept=".pdf,.pages,.docx,.pptx,.png,.jpg,.jpeg,.webp,.txt">
+            <input type="file" id="fileInput" class="hidden-input" multiple accept=".pdf,application/pdf">
           </div>
 
-          <p id="localStatus" role="status">Files stay on this device until you send a print job.</p>
+          <p id="localStatus" role="status" data-en="Files stay on this device until you send a print job.">提交打印前，文件仅保存在本机。</p>
           <!-- Document Queue List (Multi-File Manager) -->
           <div class="doc-queue-section" id="docQueueSection" style="display: none;">
             <div class="queue-header-row">
-              <span class="queue-title">Documents on this device</span>
-              <button type="button" class="add-more-files-btn" id="addMoreFilesBtn">+ Add Files</button>
+              <span class="queue-title" data-en="Documents on this device">本机文件</span>
+              <button type="button" class="add-more-files-btn" id="addMoreFilesBtn" data-en="+ Add Files">+ 添加文件</button>
             </div>
             <div class="doc-queue-list" id="docQueueList">
               <!-- Dynamically populated -->
@@ -156,118 +154,79 @@
               </svg>
               <div>
                 <div class="doc-name" id="docName">Document.pdf</div>
-                <div class="doc-details" id="docDetails">Analyzing...</div>
+                <div class="doc-details" id="docDetails" data-en="Analyzing...">正在分析…</div>
               </div>
             </div>
-            <button class="nav-btn" id="removeDocBtn" style="color: #ff3b30;">Remove</button>
+            <button class="nav-btn" id="removeDocBtn" style="color: #ff3b30;" data-en="Remove">移除</button>
           </div>
         </div>
 
-        <!-- Card 2: Interactive Before / After Preview (Pixel-Aligned Split Slider) -->
+        <!-- Card 2: PDF preview -->
         <div class="apple-card preview-container" id="previewContainer">
           <div class="card-header">
-            <h2 class="card-title">2. Live Print Preview</h2>
-            <span class="mode-badge" id="inkSavedBadge">25% Ink Spared</span>
+            <h2 class="card-title" data-en="2. PDF Page Preview">2. 页面预览</h2>
           </div>
 
-          <div class="preview-box" id="previewBox" style="--split-pos: 50%;">
-            <!-- Processed image on base layer -->
-            <img id="procImg" class="preview-img proc-layer" alt="Ink Saved Page">
-            
-            <!-- Original image on clipped top layer with matching aspect ratio -->
-            <img id="origImg" class="preview-img orig-layer" alt="Original Page">
-
-            <!-- Split slider divider line & drag knob -->
-            <div class="split-divider" id="splitDivider">
-              <div class="split-handle">
-                <span>‹</span><span>›</span>
-              </div>
-            </div>
-
-            <!-- Drag slider control -->
-            <input type="range" min="0" max="100" value="50" class="split-slider" id="splitSlider" title="Slide to compare Original vs Ink-Saved">
-
-            <div class="preview-badges">
-              <span class="preview-pill left-badge">Original (Left)</span>
-              <span class="preview-pill right-badge">Ink-Saved (Right)</span>
-            </div>
+          <div class="preview-box" id="previewBox">
+            <img id="previewImg" class="preview-img" alt="PDF 页面预览" data-en-alt="PDF page preview">
           </div>
 
           <div class="page-stepper">
-            <button class="stepper-btn" id="prevPageBtn" title="Previous Page">‹</button>
-            <span class="stepper-label" id="pageStepperLabel">Page 1 of 1</span>
-            <button class="stepper-btn" id="nextPageBtn" title="Next Page">›</button>
+            <button class="stepper-btn" id="prevPageBtn" title="上一页" data-en-title="Previous Page">‹</button>
+            <span class="stepper-label" id="pageStepperLabel" data-en="Page 1 of 1">第 1 页，共 1 页</span>
+            <button class="stepper-btn" id="nextPageBtn" title="下一页" data-en-title="Next Page">›</button>
           </div>
         </div>
 
-        <!-- Card 3: Ink-Saving Mode Selector -->
-        <div class="apple-card">
-          <div class="card-header">
-            <h2 class="card-title">3. Ink-Saving Mode</h2>
-          </div>
-          
-          <div class="mode-selector">
-            <div class="mode-card active" data-mode="eco">
-              <div class="mode-card-title">Eco Mode</div>
-              <span class="mode-badge">25% Saved</span>
-              <p class="mode-desc">Laser monochrome printout. Crisp, dark text with ~25% toner savings.</p>
-            </div>
-
-            <div class="mode-card" data-mode="matrix">
-              <div class="mode-card-title">Matrix Mode</div>
-              <span class="mode-badge">50% Saved</span>
-              <p class="mode-desc">Bayer dot-matrix halftone. Clean newspaper style.</p>
-            </div>
-
-
-            <div class="mode-card" data-mode="slide_clean">
-              <div class="mode-card-title">Slide Whitening</div>
-              <span class="mode-badge">60% Saved</span>
-              <p class="mode-desc">Removes dark PPT backgrounds, inverts light text.</p>
-            </div>
-
-            <div class="mode-card" data-mode="line_art">
-              <div class="mode-card-title">Line Art</div>
-              <span class="mode-badge">75% Saved</span>
-              <p class="mode-desc">Canny edge outlines on pure white. Max toner savings.</p>
-            </div>
-
-            <div class="mode-card" data-mode="normal">
-              <div class="mode-card-title">Normal</div>
-              <span class="mode-badge eco-zero">0% Saved</span>
-              <p class="mode-desc">Original untouched document without ink reduction.</p>
-            </div>
-          </div>
-        </div>
       </div>
 
-      <!-- Right Column: Student Details, Controls, Propaganda Ticker, Actions & Ads -->
+      <!-- Right Column: Print settings and actions -->
       <div class="col-right">
         <!-- Print Details Card -->
         <div class="apple-card">
           <div class="card-header">
-            <h2 class="card-title">Print Details</h2>
+            <h2 class="card-title" data-en="Print Details">打印设置</h2>
           </div>
 
-          <!-- Student Name (Shown on Canon Screen) -->
           <div class="form-group">
-            <label class="form-label" for="studentName">Student name or alias</label>
-            <input type="text" id="studentName" class="apple-input" placeholder="e.g. Alex Marquant" autocomplete="name">
+            <span class="form-label" id="routeLabel" data-en="Print via">打印方式</span>
+            <div class="segmented-control" role="group" aria-labelledby="routeLabel">
+              <button type="button" class="segment-btn active" id="serverRoute" aria-pressed="true" data-en="Server">服务器打印</button>
+              <button type="button" class="segment-btn" id="directRoute" aria-pressed="false" data-en="Direct IPP">IPP 直连</button>
+            </div>
+          </div>
+          <div id="directPanel" class="form-group" hidden>
+            <label class="form-label" for="ippUri" data-en="Printer URI">打印机地址（URI）</label>
+            <input id="ippUri" type="text" class="apple-input" value="{{ ipp_uri }}" spellcheck="false"
+              autocapitalize="off" autocomplete="off">
+            <button type="button" id="checkIpp" class="nav-btn" data-en="Check connection">检查连接</button>
+            <p class="route-note" role="status" id="ippResult" data-en="Checks PDF support without sending a file. Use Server if direct access is blocked.">仅检查打印机是否支持 PDF，不发送文件。若直连受限，请使用服务器打印。</p>
+          </div>
+          <div id="gatewayPanel" data-origin="{{ gateway_url | default('') }}">
+            <div class="form-group">
+              <label class="form-label" for="printerIp" data-en="Server printer">服务器连接的打印机</label>
+              <input type="text" id="printerIp" class="apple-input" readonly>
+              <p class="route-note" id="gatewayInfo"></p>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="studentName" data-en="Student name or alias">姓名或昵称</label>
+            <input type="text" id="studentName" class="apple-input" required autocomplete="name">
           </div>
 
           <!-- Document Title -->
           <div class="form-group">
-            <label class="form-label" for="jobName">Document Title</label>
-            <input type="text" id="jobName" class="apple-input" placeholder="e.g. History_Essay.pdf">
+            <label class="form-label" for="jobName" data-en="Document Title">打印任务名称</label>
+            <input type="text" id="jobName" class="apple-input">
           </div>
 
           <!-- Duplex Card (Defaulted ON) -->
           <div class="duplex-toggle-card">
             <div class="duplex-text">
-              <h4>Double-Sided (Duplex)</h4>
-              <p>🌱 Default: Halves paper usage</p>
+              <h4 data-en="Double-Sided (Duplex)">双面打印</h4>
+              <p data-en="🌱 Print on both sides to save paper">🌱 在纸张两面打印，节省用纸</p>
             </div>
-            <label class="apple-switch" title="Toggle Double-Sided">
+            <label class="apple-switch" title="切换双面打印" data-en-title="Toggle Double-Sided">
               <input type="checkbox" id="duplexToggle" checked>
               <span class="slider-round"></span>
             </label>
@@ -276,22 +235,37 @@
           <!-- Page Range & Copies Grid -->
           <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 10px;">
             <div class="form-group">
-              <label class="form-label" for="pageRange">Pages</label>
-              <input type="text" id="pageRange" class="apple-input" placeholder="all or 1-5" value="all">
+              <label class="form-label" for="pageRange" data-en="Pages">页码</label>
+              <input type="text" id="pageRange" class="apple-input" required value="全部">
             </div>
             <div class="form-group">
-              <label class="form-label" for="copiesInput">Copies</label>
+              <label class="form-label" for="copiesInput" data-en="Copies">份数</label>
               <input type="number" id="copiesInput" class="apple-input" min="1" max="20" value="1" required>
             </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label" for="accessCode">Print access code</label>
-            <input type="password" id="accessCode" class="apple-input" placeholder="Required only to print or post" autocomplete="off">
+        </div>
+
+        <!-- Paper estimate -->
+        <div class="eco-ticker-card">
+          <div class="ticker-header">
+            <span>🌱</span>
+            <span data-en="Paper estimate">用纸估算</span>
           </div>
-          <div class="form-group" style="margin-top: 4px;">
-            <label class="form-label" for="printerIp">Printer</label>
-            <input type="text" id="printerIp" class="apple-input" readonly value="Checking gateway…" style="font-family: monospace; font-size: 13px;">
+
+          <div class="ticker-metrics">
+            <div class="metric-item">
+              <div class="metric-num" id="metricSheets" data-en="0 sheets">0 张</div>
+              <div class="metric-label" data-en="Paper Saved">节省纸张</div>
+            </div>
+            <div class="metric-item">
+              <div class="metric-num" id="metricTrees">0.0000</div>
+              <div class="metric-label" data-en="Trees Saved">折合树木（棵）</div>
+            </div>
+          </div>
+
+          <div class="propaganda-text" id="propagandaQuote" data-en="Select pages to estimate paper use.">
+            选择页码后可估算用纸量。
           </div>
         </div>
 
@@ -301,8 +275,8 @@
             <div class="collapsible-title-wrap">
               <span class="collapsible-icon">⚙️</span>
               <div>
-                <h3 class="collapsible-title">Advanced Settings / 高级设置</h3>
-                <p class="collapsible-summary" id="advancedSummary">Long edge • Collate • 1-Up</p>
+                <h3 class="collapsible-title" data-en="Advanced Settings">高级设置</h3>
+                <p class="collapsible-summary" id="advancedSummary" data-en="Long edge • Collate • 1-Up">长边翻转 · 逐份 · 每面 1 页</p>
               </div>
             </div>
             <div class="chevron-circle">
@@ -315,91 +289,52 @@
           <div class="collapsible-body" id="advancedSettingsBody">
             <!-- 1. Binding Edge (长短边反转) -->
             <div class="setting-item">
-              <label class="form-label">Binding Edge (长短边翻转)</label>
+              <label class="form-label" data-en="Binding Edge">双面翻转方式</label>
               <div class="segmented-control" id="bindingEdgeControl">
                 <button type="button" class="segment-btn active" data-binding="long">
-                  <span class="seg-main">Long Edge</span>
-                  <span class="seg-sub">长边翻转</span>
+                  <span class="seg-main" data-en="Long Edge">长边翻转</span>
+                  <span class="seg-sub" data-en="Book">像书本一样翻页</span>
                 </button>
                 <button type="button" class="segment-btn" data-binding="short">
-                  <span class="seg-main">Short Edge</span>
-                  <span class="seg-sub">短边翻转</span>
+                  <span class="seg-main" data-en="Short Edge">短边翻转</span>
+                  <span class="seg-sub" data-en="Calendar">像挂历一样翻页</span>
                 </button>
               </div>
-            </div>
-
-            <!-- 2. Inverse Color (反色 / 负片模式) -->
-            <div class="setting-toggle-row">
-              <div class="setting-info">
-                <span class="setting-title">Inverse Color (颜色反转 / 负片)</span>
-                <span class="setting-desc">Invert dark backgrounds to pure white. Cuts toner on lecture slides and blackboard PDFs. Light documents automatically protected.</span>
-              </div>
-              <label class="apple-switch" title="Toggle Color Inversion">
-                <input type="checkbox" id="invertColorToggle" autocomplete="off">
-                <span class="slider-round"></span>
-              </label>
             </div>
 
             <!-- 3. Collate vs Group (长文件组份打印还是多张打印) -->
             <div class="setting-item">
-              <label class="form-label">Multi-Copy Sorting (逐份/分组打印)</label>
+              <label class="form-label" data-en="Multi-Copy Sorting">多份打印顺序</label>
               <div class="segmented-control" id="collateControl">
                 <button type="button" class="segment-btn active" data-collate="true">
-                  <span class="seg-main">Collate (逐份)</span>
+                  <span class="seg-main" data-en="Collate">逐份打印</span>
                   <span class="seg-sub">1-2-3, 1-2-3</span>
                 </button>
                 <button type="button" class="segment-btn" data-collate="false">
-                  <span class="seg-main">Group (分组)</span>
+                  <span class="seg-main" data-en="Group">分组打印</span>
                   <span class="seg-sub">1-1, 2-2, 3-3</span>
                 </button>
               </div>
             </div>
 
-            <!-- 4. N-Up Multiple Pages per Sheet (多页拼版) -->
+            <!-- 4. N-Up Multiple Pages per Sheet -->
             <div class="setting-item">
-              <label class="form-label">Pages per Sheet (多页拼版)</label>
+              <label class="form-label" data-en="Pages per Sheet">每面页数</label>
               <div class="segmented-control" id="nupControl">
                 <button type="button" class="segment-btn active" data-nup="1">
-                  <span class="seg-main">1-Up</span>
-                  <span class="seg-sub">Standard</span>
+                  <span class="seg-main" data-en="1-Up">1 页</span>
+                  <span class="seg-sub" data-en="Standard">标准</span>
                 </button>
                 <button type="button" class="segment-btn" data-nup="2">
-                  <span class="seg-main">2-Up</span>
-                  <span class="seg-sub">Halves Paper</span>
+                  <span class="seg-main" data-en="2-Up">2 页</span>
+                  <span class="seg-sub" data-en="Halves Paper">二合一</span>
                 </button>
                 <button type="button" class="segment-btn" data-nup="4">
-                  <span class="seg-main">4-Up</span>
-                  <span class="seg-sub">Quarter Paper</span>
+                  <span class="seg-main" data-en="4-Up">4 页</span>
+                  <span class="seg-sub" data-en="Quarter Paper">四合一</span>
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-
-        <!-- Propaganda Eco-Ticker Card -->
-        <div class="eco-ticker-card">
-          <div class="ticker-header">
-            <span>🌱</span>
-            <span>Estimated savings</span>
-          </div>
-          
-          <div class="ticker-metrics">
-            <div class="metric-item">
-              <div class="metric-num" id="metricInk">~0.15 mL</div>
-              <div class="metric-label">Ink estimate</div>
-            </div>
-            <div class="metric-item">
-              <div class="metric-num" id="metricSheets">0 sheets</div>
-              <div class="metric-label">Paper Saved</div>
-            </div>
-            <div class="metric-item">
-              <div class="metric-num" id="metricTrees">0.0000</div>
-              <div class="metric-label">Trees Saved</div>
-            </div>
-          </div>
-
-          <div class="propaganda-text" id="propagandaQuote">
-            "Switching to Matrix Mode saves ink. If our entire school printed like you this semester, we'd save trees and toner for future students!"
           </div>
         </div>
 
@@ -410,7 +345,7 @@
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
             <rect x="6" y="14" width="12" height="8"></rect>
           </svg>
-          Send to printer
+          <span data-en="Send to printer">提交打印</span>
         </button>
 
         <button class="btn-primary-apple btn-batch-apple" id="batchPrintBtn" style="display: none; background: #34c759; box-shadow: 0 4px 12px rgba(52, 199, 89, 0.3); margin-top: 10px;">
@@ -418,7 +353,7 @@
             <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
             <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
           </svg>
-          Print All Queued Documents (<span id="batchCountBadge">0</span>)
+          <span data-en="Print all PDFs">打印全部文件</span> (<span id="batchCountBadge">0</span>)
         </button>
 
         <button class="btn-secondary-apple" id="downloadBtn" disabled style="margin-top: 10px;">
@@ -427,24 +362,9 @@
             <polyline points="7 10 12 15 17 10"></polyline>
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
-          Download Processed PDF
+          <span data-en="Download PDF">下载 PDF</span>
         </button>
 
-        <!-- Student Community Board (Ad Slot) -->
-        <div class="ad-card" id="adCard">
-          <div class="ad-card-top">
-            <span class="ad-badge" id="adBadge">Student Club</span>
-            <div class="ad-controls">
-              <button class="ad-arrow-btn" id="prevAdBtn" title="Previous announcement">‹</button>
-              <button class="ad-arrow-btn" id="nextAdBtn" title="Next announcement">›</button>
-            </div>
-          </div>
-          <h3 class="ad-title" id="adTitle">Robotics & Drone Expo</h3>
-          <p class="ad-tagline" id="adTagline">Friday @ Engineering Lab 204</p>
-          <p class="ad-desc" id="adDesc">Autonomous flight demos & free donuts. Sponsored by campus eco-printing initiative!</p>
-          <div class="ad-contact" id="adContact">Contact: @school_robotics</div>
-          <button class="ad-post-btn" id="openAdModalBtn">+ Post Club Announcement / Buy Coffee</button>
-        </div>
       </div>
     </div>
   </main>
@@ -454,13 +374,13 @@
     <div class="modal-box connect-modal-box">
       <div class="modal-header-row">
         <h2 class="modal-title">
-          <span class="modal-title-screen">📱 Connect Device</span>
-          <span class="modal-title-print">🌱 InkYard — Classroom Eco Print</span>
+          <span class="modal-title-screen" data-en="📱 Connect a device">📱 连接其他设备</span>
+          <span class="modal-title-print" data-en="🌱 InkYard — Campus printing">🌱 InkYard 校园打印</span>
         </h2>
-        <span class="modal-badge-lan">School Wi-Fi</span>
+        <span class="modal-badge-lan" data-en="School Wi-Fi">校园网</span>
       </div>
-      <p class="modal-body">
-        <strong>Direct URL or QR Code (both work identically):</strong> Open Safari, Chrome, or Edge on any device connected to the school Wi-Fi. Either scan the QR code with your camera or directly type the URL into your browser address bar:
+      <p class="modal-body" data-en="Connect to school Wi-Fi and scan the QR code or open the link below.">
+        连接校园网后，扫描二维码或打开下方链接。
       </p>
 
       <div class="qr-wrapper">
@@ -468,74 +388,23 @@
       </div>
 
       <div class="connect-url-box">
-        <span class="connect-url-label">Portal URL (Type directly in browser)</span>
+        <span class="connect-url-label" data-en="Portal URL (Type directly in browser)">打印网址（可直接在浏览器中打开）</span>
         <div class="connect-url-row">
           <input type="text" id="connectModalUrl" class="apple-input-mono" readonly value="{{ portal_url }}">
-          <button class="nav-btn" id="copyUrlBtn">Copy</button>
+          <button class="nav-btn" id="copyUrlBtn" data-en="Copy">复制</button>
         </div>
       </div>
 
       <div class="device-tips">
-        <div class="device-tip-item">
-          <strong>Direct Browser Entry (No Scanning Needed):</strong> Simply type <code>{{ portal_url }}</code> in any browser (Safari, Chrome, Edge) to access the portal immediately.
-        </div>
-        <div class="device-tip-item">
-          <strong>iPad / iPhone:</strong> Scan QR with Camera > Open in Safari > Tap Share > <em>Add to Home Screen</em> for zero-install app!
-        </div>
-        <div class="device-tip-item">
-          <strong>Windows / Mac:</strong> Open URL directly in Chrome/Edge. Zero driver installation needed.
-        </div>
+        <div class="device-tip-item" data-en="On iPhone or iPad, open the link in Safari and choose Share → Add to Home Screen.">在 iPhone 或 iPad 上用 Safari 打开，轻点“分享”→“添加到主屏幕”。</div>
+        <div class="device-tip-item" data-en="On Windows or Mac, open the link in Chrome or Edge. No printer driver is needed.">在 Windows 或 Mac 上用 Chrome 或 Edge 打开，无需安装打印机驱动。</div>
       </div>
-
 
       <div class="modal-actions-row">
         <button class="btn-secondary-apple" id="printPosterBtn">
-          🖨️ Print QR Poster
+          <span data-en="🖨️ Print QR poster">🖨️ 打印二维码海报</span>
         </button>
-        <button class="btn-primary-apple" id="closeConnectModalBtn">Done</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Student Announcement / Ad Modal -->
-  <div class="modal-backdrop" id="adModal">
-    <div class="modal-box">
-      <h2 class="modal-title">Campus Community Board</h2>
-      <p class="modal-body">Promote your student club, project, or event to everyone using InkYard.</p>
-
-      <div class="form-group">
-        <label class="form-label" for="newAdTitle">Event / Project Title *</label>
-        <input type="text" id="newAdTitle" class="apple-input" placeholder="e.g. AI & Robotics Hackathon">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="newAdTagline">Short Tagline</label>
-        <input type="text" id="newAdTagline" class="apple-input" placeholder="e.g. Build cool projects this Saturday">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="newAdDesc">Description</label>
-        <textarea id="newAdDesc" class="apple-input" rows="3" placeholder="Brief event details, location, time, free food, etc."></textarea>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="newAdContact">Contact Info / Social Handle</label>
-        <input type="text" id="newAdContact" class="apple-input" placeholder="e.g. @robotics_club or club@campus.edu">
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="newAdBadge">Category Tag</label>
-        <select id="newAdBadge" class="apple-input">
-          <option value="Student Club">Student Club</option>
-          <option value="Academic">Academic Hub</option>
-          <option value="Sports & Arts">Sports & Arts</option>
-          <option value="Fundraiser">Eco Fundraiser / Coffee</option>
-        </select>
-      </div>
-
-      <div class="modal-actions-row">
-        <button class="btn-secondary-apple" id="closeAdModalBtn">Cancel</button>
-        <button class="btn-primary-apple" id="submitAdBtn">Publish Notice</button>
+        <button class="btn-primary-apple" id="closeConnectModalBtn" data-en="Done">完成</button>
       </div>
     </div>
   </div>
@@ -543,47 +412,43 @@
   <!-- Per-document submission results -->
   <div class="modal-backdrop" id="successModal">
     <div class="modal-box">
-      <h2 id="resultHeading" class="modal-title">Print results</h2>
+      <h2 id="resultHeading" class="modal-title" data-en="Print results">提交结果</h2>
       <div id="resultDetails" class="hold-instructions"></div>
-      <p class="modal-body">Check the printer for completion or release. Retry only jobs that failed.</p>
-      <button class="btn-primary-apple" id="closeModalBtn">Done</button>
+      <p class="modal-body" data-en="Check the printer for completion or release. Check the queue before retrying.">请到打印机查看出纸情况或释放任务。重试前请先检查队列，避免重复打印。</p>
+      <button class="btn-primary-apple" id="closeModalBtn" data-en="Done">完成</button>
     </div>
   </div>
 
   <!-- Impact Statistics Modal -->
   <div class="modal-backdrop" id="statsModal">
     <div class="modal-box">
-      <h2 class="modal-title">Campus Eco-Impact</h2>
-      <p class="modal-body">Estimates for submitted jobs. Physical completion is not tracked.</p>
+      <h2 class="modal-title" data-en="Server print history">服务器打印统计</h2>
+      <p class="modal-body" data-en="Estimates for submitted jobs. Physical completion is not tracked.">按已提交的任务估算，不代表实际出纸数量。</p>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px;">
         <div class="metric-item">
           <div class="metric-num" id="statTotalJobs">0</div>
-          <div class="metric-label">Total Jobs</div>
+          <div class="metric-label" data-en="Total Jobs">已提交任务</div>
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statTotalPages">0</div>
-          <div class="metric-label">Pages submitted</div>
+          <div class="metric-label" data-en="Pages submitted">已提交页数</div>
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statSheetsSaved" style="color: #34c759;">0</div>
-          <div class="metric-label">Sheets Saved</div>
-        </div>
-        <div class="metric-item">
-          <div class="metric-num" id="statInkSaved" style="color: #34c759;">0 mL</div>
-          <div class="metric-label">Ink estimate</div>
+          <div class="metric-label" data-en="Sheets Saved">节省纸张（张）</div>
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statTreesSaved" style="color: #0071e3;">0.00</div>
-          <div class="metric-label">Trees Preserved</div>
+          <div class="metric-label" data-en="Trees Preserved">折合树木（棵）</div>
         </div>
         <div class="metric-item">
           <div class="metric-num" id="statDuplexRate" style="color: #0071e3;">100%</div>
-          <div class="metric-label">Duplex Adoption</div>
+          <div class="metric-label" data-en="Duplex Adoption">双面打印占比</div>
         </div>
       </div>
 
-      <button class="btn-secondary-apple" id="closeStatsBtn">Close</button>
+      <button type="button" class="btn-secondary-apple" id="closeStatsBtn" data-en="Close">关闭</button>
     </div>
   </div>
 
@@ -594,9 +459,9 @@
         <span>✨</span><span>🌟</span><span>✨</span>
       </div>
       <h2 class="easter-egg-title">InkYard</h2>
-      <p class="easter-egg-caption">Crafted with passion by <strong>Marquant Vahram</strong></p>
-      <p class="easter-egg-sub">Designed for effortless, sustainable campus printing.</p>
-      <button class="btn-primary-apple" id="closeEasterEggBtn" style="margin-top: 18px; width: 100%;">Done</button>
+      <p class="easter-egg-caption"><span data-en="Created by">设计与开发</span> <strong>Marquant Vahram</strong></p>
+      <p class="easter-egg-sub" data-en="Designed for effortless, sustainable campus printing.">让校园打印更简单、更节约。</p>
+      <button class="btn-primary-apple" id="closeEasterEggBtn" style="margin-top: 18px; width: 100%;" data-en="Done">完成</button>
     </div>
   </div>
 
@@ -604,7 +469,9 @@
   <!-- Toast Container -->
   <div class="toast-notice" id="toast"></div>
 
+  <script src="{{ url_for('static', filename='js/i18n.js') }}?v=20261216-zh5"></script>
   <script src="{{ url_for('static', filename='js/documents.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/ipp.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=20261216-zh4"></script>
 </body>
 </html>

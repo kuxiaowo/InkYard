@@ -38,30 +38,23 @@ def database(path):
     with closing(sqlite3.connect(path, timeout=10)) as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS jobs(
-                id TEXT PRIMARY KEY, day TEXT, owner TEXT, state TEXT,
+                id TEXT PRIMARY KEY, day TEXT, state TEXT,
                 pages INTEGER, sheets INTEGER, duplex INTEGER, ink REAL);
-            CREATE INDEX IF NOT EXISTS daily_usage ON jobs(day, owner);
             CREATE TABLE IF NOT EXISTS ads(id INTEGER PRIMARY KEY, body TEXT);
         """)
         with db:
             yield db
 
 
-def reserve(path, job_id, owner, limit, pages, sheets, duplex, ink):
-    today = date.today().isoformat()
+def reserve(path, job_id, pages, sheets, duplex, ink):
+    """Claim a job ID once, including on databases with a legacy owner column."""
     with database(path) as db:
-        db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
-            return "duplicate"
-        used, = db.execute("""SELECT coalesce(sum(sheets),0) FROM jobs
-                           WHERE day=? AND owner=? AND state!='failed'""", (today, owner)).fetchone()
-        if used + sheets > limit:
-            return "quota"
-        db.execute("INSERT INTO jobs VALUES(?,?,?,'pending',?,?,?,?)",
-                   (job_id, today, owner, pages, sheets, duplex, ink))
-        # Only today's quota needs an owner. Never store names, titles or documents.
-        db.execute("UPDATE jobs SET owner=NULL WHERE day<? AND owner IS NOT NULL", (today,))
-    return None
+        result = db.execute("""
+            INSERT INTO jobs(id, day, state, pages, sheets, duplex, ink)
+            VALUES(?, ?, 'pending', ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING
+        """, (job_id, date.today().isoformat(), pages, sheets, duplex, ink))
+        return result.rowcount == 1
 
 
 def finish(path, job_id, state):

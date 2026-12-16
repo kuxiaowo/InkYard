@@ -5,6 +5,7 @@ Bundles the server application and configuration scripts into a clean,
 zero-friction zip package for idle classroom PCs.
 """
 
+import json
 import os
 import zipfile
 from pathlib import Path
@@ -14,6 +15,7 @@ OUTPUT_ZIP = BASE_DIR / "InkYard_Windows10.zip"
 
 INCLUDE_FILES = [
     "server.py",
+    "build_static.py",
     "setup_runtime.py",
     "runtime-lock.json",
     "requirements.txt",
@@ -55,6 +57,9 @@ def create_windows_package():
                     zf.write(file_path, arcname)
                 print(f"  + Added: {arcname}")
 
+        # Older installations can still have several hundred MB of unused Office files.
+        manifest = BASE_DIR / "runtime-lock.json"
+        assets = set(json.loads(manifest.read_text(encoding="utf-8"))) if manifest.exists() else set()
         # Add directories
         for dirname in INCLUDE_DIRS:
             dir_path = BASE_DIR / dirname
@@ -66,6 +71,8 @@ def create_windows_package():
                             continue
                         full_path = Path(root) / file
                         rel_path = full_path.relative_to(BASE_DIR).as_posix()
+                        if rel_path.startswith("static/runtime/") and rel_path[len("static/runtime/"):] not in assets:
+                            continue
                         arcname = f"InkYard/{rel_path}"
                         zf.write(full_path, arcname)
                         print(f"  + Added: {arcname}")

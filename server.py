@@ -1,5 +1,4 @@
 """Serve InkYard's browser engine and relay finished PDFs to one configured printer."""
-import hashlib
 import hmac
 import io
 import ipaddress
@@ -20,7 +19,7 @@ from pypdf import PdfReader
 
 from core import telemetry
 from core.printer_dispatcher import PrintRejected, check_printer_connectivity, dispatch_print_job
-from setup_runtime import LOCK, prepare
+from setup_runtime import prepare
 
 BASE_DIR = Path(__file__).resolve().parent
 app = Flask(__name__)
@@ -30,10 +29,9 @@ app.config.update(
     PRINTER_IP=os.getenv("INKYARD_PRINTER_IP", "").strip(),
     PROTOCOL=os.getenv("INKYARD_PROTOCOL", "auto"),
     TOKENS=tuple(t.strip() for t in os.getenv("INKYARD_PRINT_TOKENS", "").split(",") if t.strip()),
-    DAILY_SHEETS=int(os.getenv("INKYARD_DAILY_SHEETS", "100")),
 )
 if any(not key.isascii() or not key.isprintable() for key in app.config["TOKENS"]):
-    raise ValueError("Print access codes must be printable ASCII")
+    raise ValueError("Notice tokens must be printable ASCII")
 if app.config["PRINTER_IP"]:
     ipaddress.IPv4Address(app.config["PRINTER_IP"])
 if app.config["PROTOCOL"] not in ("auto", "lpd", "ipp", "cups", "socket"):
@@ -44,27 +42,32 @@ _status_cache = {}
 _relay_slots = threading.BoundedSemaphore(2)
 
 
-def authorize():
+def authorize_notice():
     value = request.headers.get("Authorization", "")
     if not value.startswith("Bearer ") or not value.isascii():
         abort(401)
     token = value[7:]
     if not any(hmac.compare_digest(token, key) for key in app.config["TOKENS"]):
         abort(403)
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 @app.get("/engine/<name>")
 def engine(name):
-    if name == "office":
-        return jsonify([f for f, item in LOCK.items() if "files.pythonhosted.org" in item["url"]])
-    if name not in ("ink_saver.py", "converter.py", "browser_engine.py"):
+    if name not in ("ink_saver.py", "browser_engine.py"):
         abort(404)
     return send_from_directory(BASE_DIR / "core", name, mimetype="text/plain")
 
 
 @app.after_request
 def caching(response):
+    # An optional, explicitly trusted static portal may use the gateway.
+    if request.path in ("/api/print", "/api/printer_status"):
+        origin = os.getenv("INKYARD_STATIC_ORIGIN", "").rstrip("/")
+        if origin.startswith(("http://", "https://")) and request.headers.get("Origin") == origin:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-InkYard-Job"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.vary.add("Origin")
     if request.path.startswith("/static/runtime/"):
         response.headers["Cache-Control"] = "public, max-age=86400"
     elif request.path.startswith("/api/"):
@@ -179,7 +182,7 @@ def portal_info():
 
 @app.get("/")
 def index():
-    return render_template("index.html", **portal_info())
+    return render_template("index.html", ipp_uri=os.getenv("INKYARD_IPP_URI", ""), **portal_info())
 
 
 @app.get("/api/network_info")
@@ -203,7 +206,7 @@ def status_endpoint():
     status = printer_status()
     port = {"lpd": "515", "ipp": "631", "socket": "9100"}.get(app.config["PROTOCOL"])
     online = status["ports"].get(port, False) if port and status["ip"] else status["online"]
-    return jsonify(ip=status["ip"], online=online, enabled=bool(status["ip"] and app.config["TOKENS"]))
+    return jsonify(ip=status["ip"], online=online, enabled=bool(status["ip"]))
 
 
 @app.get("/api/stats")
@@ -216,7 +219,7 @@ def ads_endpoint():
     db = app.config["DATABASE"]
     if request.method == "GET":
         return jsonify(telemetry.notices(db))
-    authorize()
+    authorize_notice()
     if not request.content_length or request.content_length > 8192:
         abort(413)
     data = request.get_json()
@@ -251,7 +254,7 @@ def validate_job(data, pdf):
         raise ValueError
     if not pdf.startswith(b"%PDF-") or not pdf.rstrip().endswith(b"%%EOF"):
         raise ValueError
-    # Verify the number of imposed sides for quota accounting. Never render on the host.
+    # Verify the number of imposed sides for print statistics. Never render on the host.
     reader = PdfReader(io.BytesIO(pdf), strict=True)
     if reader.is_encrypted or len(reader.pages) != math.ceil(data["pages"] / data["nup"]):
         raise ValueError
@@ -260,7 +263,6 @@ def validate_job(data, pdf):
 
 @app.post("/api/print")
 def relay():
-    owner = authorize()
     if not app.config["PRINTER_IP"]:
         return jsonify(error="Printing is not configured."), 503
     if request.mimetype != "application/pdf" or not request.content_length:
@@ -268,12 +270,12 @@ def relay():
     if not _relay_slots.acquire(blocking=False):
         return jsonify(error="Printer busy. Try again later."), 503
     try:
-        return submit(owner, request.get_data(cache=False))
+        return submit(request.get_data(cache=False))
     finally:
         _relay_slots.release()
 
 
-def submit(owner, pdf):
+def submit(pdf):
     try:
         data = json.loads(unquote(request.headers["X-InkYard-Job"]))
         sheets = validate_job(data, pdf)
@@ -288,12 +290,8 @@ def submit(owner, pdf):
     job_id = data["job_id"]
     db = app.config["DATABASE"]
     pages = data["pages"] * data["copies"]
-    problem = telemetry.reserve(db, job_id, owner, app.config["DAILY_SHEETS"],
-                                pages, sheets, data["duplex"], pages * .05 * data["saving"] / 100)
-    if problem == "duplicate":
+    if not telemetry.reserve(db, job_id, pages, sheets, data["duplex"], 0.0):
         return jsonify(error="Already submitted. Check the printer queue before retrying."), 409
-    if problem == "quota":
-        return jsonify(error="Daily sheet limit exceeded."), 429
     options = {key: data[key] for key in
                ("student_name", "job_name", "duplex", "copies", "binding", "collate")}
     try:
