@@ -1,5 +1,6 @@
 """Run explicitly with unittest discover -s tests -p browser_smoke.py and installed Chrome."""
 import logging
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -46,7 +47,8 @@ class BrowserSmoke(unittest.TestCase):
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("request", lambda r: posts.append(r.url) if r.method != "GET" else None)
             url = f"http://127.0.0.1:{server.server_port}{mount}"
-            page.goto(url + "/?example=1#section")
+            with patch.dict(os.environ, INKYARD_PORTAL_URL=""):
+                page.goto(url + "/?example=1#section")
             language = page.locator("#language")
             expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
             expect(page.locator("#printerStatusText")).to_have_text("服务器已就绪")
@@ -70,7 +72,21 @@ class BrowserSmoke(unittest.TestCase):
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#directPanel")).to_be_hidden()
             self.assertFalse(any("/js/ipp.js" in u for u in urls))
-            page.reload()
+            public_url = "https://print.example.edu"
+            with patch.dict(os.environ, INKYARD_PORTAL_URL=public_url):
+                page.reload()
+            expect(page.locator("#officialPortal")).to_have_text("print.example.edu")
+            page.click("#openConnectBtn")
+            expect(page.locator("#qrCanvasContainer")).to_have_attribute("title", public_url)
+            expect(page.locator("#qrCanvasContainer canvas")).to_have_count(1)
+            expect(page.locator("#connectModalUrl")).to_have_text(public_url)
+            expect(page.locator("#campusUrl")).to_have_text(url + "/")
+            page.emulate_media(media="print")
+            expect(page.locator("#posterDomain")).to_have_text("print.example.edu")
+            expect(page.locator("#campusUrl")).to_be_visible()
+            expect(page.locator("#copyUrlBtn")).to_be_hidden()
+            page.emulate_media(media="screen")
+            page.click("#closeConnectModalBtn")
             expect(language).to_have_value("en")
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#printerStatusText")).to_have_text("Server ready")

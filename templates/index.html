@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
   <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
-  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261216-pdf3">
+  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261216-pdf5">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -26,14 +26,17 @@
   <script src="./static/js/qrcode.min.js"></script>
 </head>
 <body>
-  <!-- Apple Top Navigation Bar -->
-  <header class="apple-nav">
-    <div class="nav-brand" id="brandLogo" role="button" tabindex="0" title="InkYard 校园打印（点击五次查看彩蛋）" data-en-title="InkYard — Campus Print Portal (Click 5x for Easter Egg)">
-      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+  {% macro brand_icon() -%}
+      <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2">
         <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
         <polyline points="6 9 6 2 18 2 18 9"></polyline>
         <rect x="6" y="14" width="12" height="8"></rect>
       </svg>
+  {%- endmacro %}
+  <!-- Apple Top Navigation Bar -->
+  <header class="apple-nav">
+    <div class="nav-brand" id="brandLogo" role="button" tabindex="0" title="InkYard 校园打印（点击五次查看彩蛋）" data-en-title="InkYard — Campus Print Portal (Click 5x for Easter Egg)">
+      {{ brand_icon() }}
       <span>InkYard</span>
     </div>
     
@@ -65,6 +68,10 @@
       <p class="hero-subtitle">
         <span id="serverSubtitle" data-en="Preview and select pages on this device. Send the final PDF through the server.">在本机预览和选页，通过服务器发送最终 PDF</span>
         <span id="directSubtitle" data-en="Preview and select pages on this device. Print directly via IPP." hidden>在本机预览和选页，IPP 直连打印</span>
+      </p>
+      <p class="portal-address" hidden>
+        <span data-en="Print portal">打印网址</span>
+        <a id="officialPortal" data-url="{{ portal_url }}" target="_blank" rel="noopener noreferrer" dir="ltr"></a>
       </p>
     </section>
 
@@ -366,7 +373,6 @@
       <div class="modal-header-row">
         <h2 class="modal-title">
           <span class="modal-title-screen" data-en="📱 Connect a device">📱 连接其他设备</span>
-          <span class="modal-title-print" data-en="🌱 InkYard — Campus printing">🌱 InkYard 校园打印</span>
         </h2>
         <span class="modal-badge-lan" data-en="School Wi-Fi">校园网</span>
       </div>
@@ -374,17 +380,49 @@
         连接校园网后，扫描二维码或打开下方链接。
       </p>
 
+      <header class="poster-only poster-heading">
+        <div class="poster-masthead">
+          <strong>
+            {{ brand_icon() }}
+            InkYard
+          </strong>
+          <span data-en="Campus printing">校园自助打印</span>
+        </div>
+        <h1><span data-en="Scan to print a">扫码打印</span> <b>PDF</b></h1>
+        <p data-en="Print from your phone or computer without installing a driver.">手机、电脑均可使用，无需安装驱动</p>
+      </header>
+
       <div class="qr-wrapper">
         <div id="qrCanvasContainer" class="qr-canvas-box"></div>
       </div>
 
       <div class="connect-url-box">
+        <div class="poster-only" id="posterDomain" dir="ltr"></div>
         <span class="connect-url-label" data-en="🌐 Portal URL">🌐 打印网址</span>
         <div class="connect-url-row">
           <span id="connectModalUrl" class="portal-url" dir="ltr"></span>
           <button class="nav-btn" id="copyUrlBtn" data-en="Copy Link">复制链接</button>
         </div>
+        <div class="direct-url" hidden>
+          <span data-en="Campus link">校内直达</span>
+          <span id="campusUrl" dir="ltr"></span>
+        </div>
       </div>
+
+      <footer class="poster-only poster-steps">
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 11Q16-1 30 11M6.5 16Q16 8 25.5 16M11 21q5-4 10 0"/><circle cx="16" cy="26" r="2" fill="currentColor" stroke="none"/></svg>
+          <span data-en="Join campus Wi-Fi">连接校园网</span>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M19 3H8a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V10l-7-7v7h7M16 24V14m-4 4 4-4 4 4"/></svg>
+          <span data-en="Choose a PDF">选择 PDF</span>
+        </div>
+        <div>
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 10V3h16v7M8 23H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h22a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3M8 18h16v11H8zM23 14h1M13 23h6"/></svg>
+          <span data-en="Confirm and print">确认打印</span>
+        </div>
+      </footer>
 
       <div class="device-tips">
         <div class="device-tip-item" data-en="On iPhone or iPad, open the link in Safari and choose Share → Add to Home Screen.">在 iPhone 或 iPad 上用 Safari 打开，轻点“分享”→“添加到主屏幕”。</div>
@@ -465,6 +503,6 @@
   {% if direct_ipp_enabled %}
   <script src="./static/js/ipp.js"></script>
   {% endif %}
-  <script src="./static/js/app.js?v=20261216-pdf4"></script>
+  <script src="./static/js/app.js?v=20261216-pdf5"></script>
 </body>
 </html>
