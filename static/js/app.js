@@ -64,6 +64,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const jobNameInput = document.getElementById("jobName");
   const duplexToggle = document.getElementById("duplexToggle");
   const pageRangeInput = document.getElementById("pageRange");
+  const paperSize = document.getElementById("paperSize");
+  const posterNote = document.getElementById("posterNote");
   const copiesInput = document.getElementById("copiesInput");
 
   // Elements - Advanced Settings Accordion
@@ -234,6 +236,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   serverRoute.addEventListener("click", () => selectRoute(false));
   retryGateway.addEventListener("click", () => selectRoute(false));
+  paperSize.addEventListener("change", refreshActions);
   selectRoute(false);
 
   // 3. Batch File Upload & Document Queue Management
@@ -330,6 +333,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const selected = currentDoc && selectedPages.size > 0;
     const ready = canPrint && !checking && (!direct || !!ippUri.value.trim());
     printBtn.disabled = busy || !selected || !ready;
+    printPosterBtn.disabled = busy || !ready || direct;
+    if (!busy) {
+      const size = paperSize.value === "A3" ? "A3" : "A4";
+      if (ready && !direct) {
+        bind(posterNote, `Prints 1 single-sided ${size} sheet via the server.`,
+          `通过服务器直接打印 1 张 ${size} 单面海报。`);
+      } else {
+        bind(posterNote, "Connect to the print server to print a poster.", "连接打印服务器后可打印海报。");
+      }
+    }
     batchPrintBtn.disabled = busy || !ready || !uploadedDocs.length;
     downloadBtn.disabled = busy || !selected;
     pageRangeInput.setAttribute("aria-invalid", String(!!currentDoc && !selected));
@@ -845,6 +858,32 @@ document.addEventListener("DOMContentLoaded", () => {
     return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
   }
 
+  async function sendPDF(blob, options, title, nup, pages) {
+    const meta = {...options, job_id: jobId(), job_name: title, nup, pages, saving: 0};
+    const response = await fetch(apiBase + "/print", {
+      method: "POST", redirect: "error", body: blob, headers: {
+        "Content-Type": "application/pdf",
+        "X-InkYard-Job": encodeURIComponent(JSON.stringify(meta))
+      }
+    });
+    if (response.status === 413) throw Error("PDF too large. Select fewer pages.");
+    const result = await response.json();
+    if (!response.ok || !result.success) throw Error(result.error || "Submission not confirmed.");
+    return "Sent via " + result.protocol.toUpperCase();
+  }
+
+  function showResults(results) {
+    const sent = results.filter(item => item.ok).length;
+    bind(document.getElementById("resultHeading"), `${sent} of ${results.length} sent`, `已发送 ${sent} / ${results.length} 个任务`);
+    document.getElementById("resultDetails").replaceChildren(...results.map(item => {
+      const line = document.createElement("p");
+      bind(line, item.title + " — " + item.detail, item.title + " — " + zh(item.detail));
+      line.classList.toggle("job-error", !item.ok);
+      return line;
+    }));
+    successModal.classList.add("active");
+  }
+
   async function processSelection(action) {
     if (!currentDoc || busy) return;
     saveCurrentDocState();
@@ -863,7 +902,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const jobs = docs.map(doc => ({
       title: doc.jobName?.trim() || doc.clean_title,
-      task: {id: doc.doc_id, pages: doc.pageRange, nup: currentNup},
+      task: {id: doc.doc_id, pages: doc.pageRange, nup: currentNup, paper: paperSize.value},
       count: doc.selectedPages.size,
     }));
     const invalid = jobs.find(job => !job.count);
@@ -872,7 +911,7 @@ document.addEventListener("DOMContentLoaded", () => {
         `请为“${invalid.title}”选择有效页码，或先移除该文件。`);
       return;
     }
-    const options = {student_name: name, copies: Number(copiesInput.value),
+    const options = {student_name: name, paper: paperSize.value, copies: Number(copiesInput.value),
       duplex: duplexToggle.checked, binding: currentBinding, collate: currentCollate};
     const results = [];
     busy = true;
@@ -908,18 +947,8 @@ document.addEventListener("DOMContentLoaded", () => {
             continue;
           }
           bind(status, `Sending ${title} to the print gateway…`, `正在将“${title}”发送到打印服务器…`);
-          const meta = {...options, job_id: jobId(), job_name: title, nup: task.nup,
-            pages: count, saving: 0};
-          const response = await fetch(apiBase + "/print", {
-            method: "POST", redirect: "error", body: blob, headers: {
-              "Content-Type": "application/pdf",
-              "X-InkYard-Job": encodeURIComponent(JSON.stringify(meta))
-            }
-          });
-          if (response.status === 413) throw Error("PDF too large. Select fewer pages.");
-          const result = await response.json();
-          if (!response.ok || !result.success) throw Error(result.error || "Submission not confirmed.");
-          results.push({title, ok: true, detail: "Sent via " + result.protocol.toUpperCase()});
+          const detail = await sendPDF(blob, options, title, task.nup, count);
+          results.push({title, ok: true, detail});
         } catch (err) {
           const reason = err instanceof TypeError || err instanceof SyntaxError ?
             "Delivery uncertain. Check the printer before retrying." : err.message;
@@ -927,17 +956,7 @@ document.addEventListener("DOMContentLoaded", () => {
           else results.push({title, ok: false, detail: reason});
         }
       }
-      if (!local) {
-        const sent = results.filter(item => item.ok).length;
-        bind(document.getElementById("resultHeading"), `${sent} of ${results.length} sent`, `已发送 ${sent} / ${results.length} 个任务`);
-        document.getElementById("resultDetails").replaceChildren(...results.map(item => {
-          const line = document.createElement("p");
-          bind(line, item.title + " — " + item.detail, item.title + " — " + zh(item.detail));
-          line.classList.toggle("job-error", !item.ok);
-          return line;
-        }));
-        successModal.classList.add("active");
-      }
+      if (!local) showResults(results);
     } finally {
       document.querySelector(".main-content").inert = false;
       status.hidden = true;
@@ -1020,8 +1039,38 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  if (printPosterBtn) printPosterBtn.addEventListener("click", () => {
-    window.print();
+  printPosterBtn.addEventListener("click", async () => {
+    if (busy || !canPrint || direct) return;
+    const title = "InkYard QR Poster";
+    const paper = paperSize.value === "A3" ? "A3" : "A4";
+    const options = {student_name: studentNameInput.value.trim() || "InkYard",
+      paper, copies: 1, duplex: false, binding: "long", collate: true};
+    busy = true;
+    refreshActions();
+    bind(posterNote, "Preparing the poster…", "正在生成海报…");
+    let submitting = false;
+    try {
+      renderQR();
+      const {createPoster} = await import("./poster.js?v=20261216-pdf7");
+      const blob = await createPoster(qrCanvasContainer.querySelector("canvas"), domain, campus.textContent, paper);
+      bind(posterNote, "Sending the poster…", "正在发送海报…");
+      submitting = true;
+      const detail = await sendPDF(blob, options, title, 1, 1);
+      connectModal.classList.remove("active");
+      showResults([{title, ok: true, detail}]);
+    } catch (error) {
+      if (!submitting) {
+        showToast("Could not create the poster. No job sent.", true, "海报生成失败，未发送打印任务。");
+      } else {
+        const detail = error instanceof TypeError || error instanceof SyntaxError
+          ? "Delivery uncertain. Check the printer before retrying." : error.message;
+        connectModal.classList.remove("active");
+        showResults([{title, ok: false, detail}]);
+      }
+    } finally {
+      busy = false;
+      refreshActions();
+    }
   });
 
   // =========================================================================

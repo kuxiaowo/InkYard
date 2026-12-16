@@ -200,7 +200,8 @@ def portal_info():
 @app.get("/")
 def index():
     return render_template("index.html", ipp_uri=os.getenv("INKYARD_IPP_URI", ""),
-                           portal_url=os.getenv("INKYARD_PORTAL_URL", "").strip())
+                           portal_url=os.getenv("INKYARD_PORTAL_URL", "").strip(),
+                           has_signature=(BASE_DIR / "static/images/signature.png").is_file())
 
 
 @app.get("/api/network_info")
@@ -251,7 +252,9 @@ def ads_endpoint():
 
 
 def validate_job(data, pdf):
-    if not isinstance(data, dict) or set(data) != {
+    if not isinstance(data, dict) or data.get("paper", "auto") not in ("auto", "A4", "A3"):
+        raise ValueError
+    if set(data) - {"paper"} != {
         "job_id", "student_name", "job_name", "duplex", "collate", "binding",
         "copies", "nup", "pages", "saving",
     }:
@@ -314,7 +317,7 @@ def submit(pdf):
                ("student_name", "job_name", "duplex", "copies", "binding", "collate")}
     try:
         result = dispatch_print_job(pdf, printer_ip=app.config["PRINTER_IP"],
-                                    preferred_protocol=protocol, **options)
+                                    preferred_protocol=protocol, paper=data.get("paper", "auto"), **options)
     except PrintRejected:
         result = {"success": False}
     except Exception as exc:
