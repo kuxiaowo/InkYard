@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import pymupdf
 from core import printer_dispatcher as printer
-from core.browser_engine import open_file
+from core.browser_engine import open_file, preview, export_file
 from core.ink_saver import parse_page_range
 from server import app, _status_cache
 
@@ -20,8 +20,7 @@ class RelayTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         config = patch.dict(app.config, DATABASE=self.root / "test.db", TESTING=True,
-                            PRINTER_IP="192.0.2.1", PROTOCOL="ipp",
-                            DAILY_SHEETS=5, TOKENS=("test-access",))
+                            PRINTER_IP="192.0.2.1", PROTOCOL="ipp", TOKENS=())
         config.start()
         self.addCleanup(config.stop)
         self.client = app.test_client()
@@ -35,11 +34,10 @@ class RelayTests(unittest.TestCase):
                 doc.new_page().insert_text((10, 30), "Local test")
             self.pdf = doc.tobytes()
 
-    def submit(self, body=None, token="test-access", **changes):
+    def submit(self, body=None, **changes):
         data = {**self.job, **changes}
         return app.test_client().post("/api/print", data=self.pdf if body is None else body,
-            content_type="application/pdf", headers={"Authorization": "Bearer " + token,
-                "X-InkYard-Job": quote(json.dumps(data))})
+            content_type="application/pdf", headers={"X-InkYard-Job": quote(json.dumps(data))})
 
     def test_no_legacy_document_endpoints(self):
         for route in ("upload", "preview", "download", "batch_print", "thumbnail/id/1"):
@@ -51,10 +49,13 @@ class RelayTests(unittest.TestCase):
     def test_local_only_by_default(self):
         with patch.dict(app.config, PRINTER_IP=""):
             self.assertEqual(self.submit().status_code, 503)
-        with patch.dict(app.config, TOKENS=()):
-            self.assertEqual(self.submit().status_code, 403)
-        self.assertEqual(self.submit(token="wrong").status_code, 403)
         self.send.assert_not_called()
+
+    def test_print_without_code_keeps_notice_writes_protected(self):
+        with patch("server.printer_status", return_value={"ip":"192.0.2.1", "ports":{"631":True}}):
+            self.assertTrue(self.client.get("/api/printer_status").json["enabled"])
+        self.assertEqual(self.submit().status_code, 200)
+        self.assertEqual(self.client.post("/api/ads", json={"title":"Example"}).status_code, 401)
 
     def test_untrusted_settings_and_pdf(self):
         for change in (dict(pages=4), dict(printer_ip="192.0.2.2"), dict(protocol="mock"),
@@ -71,7 +72,7 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.send.call_args.kwargs["printer_ip"], "192.0.2.1")
         stats = self.client.get("/api/stats").json
         self.assertEqual((stats["total_pages"], stats["total_sheets_saved"]), (24, 21))
-        self.assertEqual(stats["total_ink_saved_ml"], .3)
+        self.assertEqual(stats["total_ink_saved_ml"], 0)
         self.assertEqual([f.name for f in self.root.iterdir()], ["test.db"])
         self.assertNotIn(b"Student", (self.root / "test.db").read_bytes())
 
@@ -81,11 +82,14 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(sorted(codes), [200, 409])
         self.send.assert_called_once()
 
-    def test_concurrent_quota(self):
+    def test_daily_total_does_not_block_printing(self):
+        # Each distinct job uses 100 sheets. Both should contribute to statistics.
         with ThreadPoolExecutor(2) as pool:
-            codes = list(pool.map(lambda n: self.submit(job_id=n * 32).status_code, "ab"))
-        self.assertEqual(sorted(codes), [200, 429])
-        self.send.assert_called_once()
+            codes = list(pool.map(lambda n: self.submit(
+                job_id=n * 32, duplex=False, copies=50).status_code, "ab"))
+        self.assertEqual(codes, [200, 200])
+        self.assertEqual(self.send.call_count, 2)
+        self.assertEqual(self.client.get("/api/stats").json["total_sheets_used"], 200)
 
     def test_failures_and_timeouts_do_not_count(self):
         self.send.side_effect = [printer.PrintRejected(), TimeoutError()]
@@ -106,13 +110,37 @@ class RelayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_page_range(value, 8)
 
-    def test_chinese_text(self):
-        text = self.root / "example.txt"
-        text.write_text("中文测试", encoding="utf-8")
-        target = self.root / "result.pdf"
-        open_file(str(text), str(target))
+    def test_large_page_preview_does_not_rescale_print(self):
+        source, target = self.root / "a2.pdf", self.root / "result.pdf"
+        with pymupdf.open() as doc:
+            for label in ("First", "Second"):
+                doc.new_page(width=1191, height=1684).insert_text((100, 100), label)
+            doc.save(source)
+        self.assertEqual(open_file(source)["total_pages"], 2)
+        image = pymupdf.Pixmap(preview(source, 2)["image"])
+        self.assertLessEqual(max(image.width, image.height), 1601)
+        export_file(source, target, "2", 1, None)
         with pymupdf.open(target) as doc:
-            self.assertIn("中文测试", doc[0].get_text())
+            self.assertEqual(len(doc), 1)
+            self.assertAlmostEqual(doc[0].rect.height, 1684)
+            self.assertIn("Second", doc[0].get_text())
+            self.assertFalse(doc[0].get_images())
+
+    def test_only_valid_pdf_files(self):
+        for name, data in (("file.docx", self.pdf), ("fake.pdf", b"not a pdf file"),
+                           ("broken.pdf", self.pdf[:-10]), ("file.txt", b"sample")):
+            path = self.root / name
+            path.write_bytes(data)
+            with self.assertRaises(ValueError):
+                open_file(path)
+        self.assertEqual(self.client.get("/engine/converter.py").status_code, 404)
+
+    def test_static_origin_is_explicit(self):
+        with patch.dict("os.environ", INKYARD_STATIC_ORIGIN="https://print.example"):
+            for origin in ("https://print.example", "https://other.example", "null"):
+                res = self.client.options("/api/print", headers={"Origin": origin})
+                self.assertEqual(res.headers.get("Access-Control-Allow-Origin"),
+                                 origin if origin == "https://print.example" else None)
 
 
 class ProtocolTests(unittest.TestCase):

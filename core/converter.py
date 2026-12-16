@@ -553,7 +553,12 @@ def convert_image_to_pdf(input_path: str, output_path: str) -> bool:
         
         frames = []
         with Image.open(input_path) as raw_img:
+            direct_jpeg = (raw_img.format == "JPEG" and raw_img.mode in ("RGB", "L")
+                           and raw_img.getexif().get(274, 1) == 1)
             for frame in ImageSequence.Iterator(raw_img):
+                if direct_jpeg:
+                    frames.append(frame)
+                    break
                 f = ImageOps.exif_transpose(frame)
                 if f is None:
                     f = frame
@@ -602,13 +607,13 @@ def convert_image_to_pdf(input_path: str, output_path: str) -> bool:
             y0 = margin + (avail_h - target_h) / 2.0
             rect = fitz.Rect(x0, y0, x0 + target_w, y0 + target_h)
 
-            # Save frame to memory buffer
-            img_buf = io.BytesIO()
-            rgb_img.save(img_buf, format="JPEG", quality=95)
-            img_bytes = img_buf.getvalue()
-
             page = doc.new_page(width=page_w, height=page_h)
-            page.insert_image(rect, stream=img_bytes)
+            if direct_jpeg:
+                page.insert_image(rect, filename=str(input_path))
+            else:
+                # Preserve fine lines and text. Deflate the RGB samples on PDF save.
+                pix = fitz.Pixmap(fitz.csRGB, img_w, img_h, rgb_img.tobytes(), False)
+                page.insert_image(rect, pixmap=pix)
 
         if len(doc) > 0:
             doc.save(output_path, garbage=3, deflate=True)
@@ -623,30 +628,41 @@ def convert_image_to_pdf(input_path: str, output_path: str) -> bool:
 
 
 def convert_text_to_pdf(input_path: str, output_path: str) -> bool:
-    """Convert .txt or .md files to PDF."""
-    with open(input_path, "r", encoding="utf-8", errors="replace") as f:
-        content = f.read()
-    
-    doc = fitz.open()
-    import unicodedata
+    """Wrap plain text using the widths of the embedded print fonts."""
+    raw = Path(input_path).read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        content = raw.decode("utf-16")
+    else:
+        try:
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            content = raw.decode("gb18030")
+
+    font = fitz.Font("cour")
+    widths = {}
     lines = []
     for paragraph in content.expandtabs(4).splitlines():
-        line, columns = "", 0
-        for char in paragraph:
-            width = 2 if unicodedata.east_asian_width(char) in "WFA" else 1
-            if columns + width > 86:
-                lines.append(line)
-                line, columns = "", 0
-            line += char
-            columns += width
-        lines.append(line)
-    for i in range(0, max(1, len(lines)), 45):
-        page = doc.new_page(width=595, height=842)
-        for row, line in enumerate(lines[i:i + 45]):
-            page.insert_text((40, 50 + row * 16), line, fontsize=10,
-                             fontname="helv" if line.isascii() else "china-s")
-    doc.save(output_path)
-    doc.close()
+        start, width = 0, 0
+        for i, char in enumerate(paragraph):
+            if char not in widths:
+                widths[char] = font.text_length(char, fontsize=10)
+            if width + widths[char] > 514:
+                lines.append(paragraph[start:i])
+                start, width = i, 0
+            width += widths[char]
+        lines.append(paragraph[start:])
+        if len(lines) > 45 * 500:
+            raise ValueError("Text exceeds 500 pages. Split it first.")
+    with fitz.open() as doc:
+        for i in range(0, max(1, len(lines)), 45):
+            page = doc.new_page(width=595, height=842)
+            writer = fitz.TextWriter(page.rect)
+            for row, line in enumerate(lines[i:i + 45]):
+                if line:
+                    writer.append((40, 50 + row * 16), line, fontsize=10, font=font)
+            writer.write_text(page)
+        doc.subset_fonts()
+        doc.save(output_path, garbage=3, deflate=True)
     return True
 
 

@@ -1,32 +1,22 @@
 // Only same-origin engine assets cross the network. Files live in the worker's MEMFS.
-import { loadPyodide } from "/static/runtime/pyodide.mjs";
+import { loadPyodide } from "../runtime/pyodide.mjs";
 
-const root = new URL("/static/runtime/", self.location).href;
-let py, engine, office;
+const root = new URL("../runtime/", import.meta.url).href;
+let py, engine;
 const docs = new Map();
 const limit = 100 * 1024 * 1024;
 let serial = 0;
 
 async function start() {
   py = await loadPyodide({ indexURL: root });
-  await py.loadPackage(["pymupdf", "numpy", "opencv-python", "pillow"]);
+  await py.loadPackage(["pymupdf", "pillow"]);
   py.FS.mkdirTree("core");
-  for (const file of ["converter.py", "ink_saver.py", "browser_engine.py"]) {
-    const res = await fetch("/engine/" + file);
+  for (const file of ["ink_saver.py", "browser_engine.py"]) {
+    const res = await fetch(new URL("../../engine/" + file, import.meta.url));
     if (!res.ok) throw Error("Document engine unavailable");
     py.FS.writeFile("core/" + file, await res.text());
   }
-  py.runPython("import cv2, numpy, fitz, PIL");
   engine = py.pyimport("core.browser_engine");
-}
-
-async function loadOffice() {
-  if (office) return;
-  await py.loadPackage(["lxml", "charset-normalizer"]);
-  const names = await (await fetch("/engine/office")).json();
-  await py.loadPackage(names.map(name => root + name));
-  py.runPython("import docx, pptx, reportlab");
-  office = true;
 }
 
 function unpack(obj) {
@@ -39,30 +29,23 @@ function remove(path) {
 }
 
 async function run(job) {
+  if (job.op === "open" && !/\.pdf$/i.test(job.file.name)) throw Error("Only PDF files are supported.");
   if (!engine) await start();
-  const { op, id, page, mode, invert, pages, nup } = job;
+  const { op, id, page, pages, nup } = job;
   if (op === "open") {
     const file = job.file;
-    const ext = file.name.split(".").pop().toLowerCase();
-    if (!["pdf","pages","docx","pptx","txt","jpg","jpeg","webp","png"].includes(ext)) {
-      throw Error("Please export this format to PDF first.");
-    }
-    if (["docx","pptx"].includes(ext)) await loadOffice();
     const used = Array.from(docs.values()).reduce((n, d) => n + d.size, 0);
     if (!file.size || used + file.size > limit || docs.size >= 20) {
       throw Error("Choose up to 20 nonempty files, 100 MiB combined.");
     }
     const key = String(++serial);
-    const src = "/tmp/" + key + "." + ext;
     const target = "/tmp/" + key + ".pdf";
     try {
-      py.FS.writeFile(src, new Uint8Array(await file.arrayBuffer()), {canOwn: true});
-      const info = unpack(engine.open_file(src, target));
-      if (used + info.size > limit) throw Error("Converted queue exceeds 100 MiB.");
+      py.FS.writeFile(target, new Uint8Array(await file.arrayBuffer()), {canOwn: true});
+      const info = unpack(engine.open_file(target));
       docs.set(key, { path: target, size: info.size });
       return { ...info, doc_id: key };
     } finally {
-      if (src !== target) remove(src);
       if (!docs.has(key)) remove(target);
     }
   }
@@ -75,17 +58,19 @@ async function run(job) {
   }
   if (op === "thumb") return new Blob([unpack(engine.thumbnail(doc.path, page))], {type:"image/jpeg"});
   if (op === "preview") {
-    const data = unpack(engine.preview(doc.path, page, mode, invert));
-    const {original, processed, ...info} = data;
-    return { ...info, original: new Blob([original], {type:"image/jpeg"}),
-      processed: new Blob([processed], {type:"image/jpeg"}) };
+    const {image, ...info} = unpack(engine.preview(doc.path, page));
+    return {...info, image: new Blob([image], {type:"image/png"})};
   }
   if (op !== "export") throw Error("Invalid operation");
+  // No rewrite for full-document export: preserve page boxes, fonts and vector content.
+  if (nup === 1 && ["all", "*"].includes(pages.trim().toLowerCase())) {
+    return {blob: new Blob([py.FS.readFile(doc.path)], {type:"application/pdf"})};
+  }
   const dest = "/tmp/result.pdf";
   try {
     const progress = (current, total) => self.postMessage({ progress: [current, total] });
-    const metrics = unpack(engine.export_file(doc.path, dest, mode, pages, invert, nup, progress));
-    return { metrics, blob: new Blob([py.FS.readFile(dest)], {type:"application/pdf"}) };
+    engine.export_file(doc.path, dest, pages, nup, progress);
+    return { blob: new Blob([py.FS.readFile(dest)], {type:"application/pdf"}) };
   } finally { remove(dest); }
 }
 

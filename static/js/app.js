@@ -5,26 +5,22 @@
  */
 
 document.addEventListener("DOMContentLoaded", () => {
+  const {bind, zh} = I18n;
   // State
   let uploadedDocs = [];
   let currentDoc = null;
   let currentPage = 1;
-  let currentMode = "eco";
   let selectedPages = new Set(); // 1-indexed page numbers
   
   // Advanced Settings State
   let currentBinding = "long"; // "long" | "short"
   let currentCollate = true;
-  let currentInvertColor = false;
   let currentNup = 1; // 1 | 2 | 4
 
   const engine = new DocumentQueue();
   const localStatus = document.getElementById("localStatus");
-  const accessCode = document.getElementById("accessCode");
   let busy = false;
   let canPrint = false;
-  let adsList = [];
-  let currentAdIndex = 0;
 
   // Elements - Header & Theme
   const themeLightBtn = document.getElementById("themeLightBtn");
@@ -60,13 +56,10 @@ document.addEventListener("DOMContentLoaded", () => {
   // Elements - Live Preview
   const previewContainer = document.getElementById("previewContainer");
   const previewBox = document.getElementById("previewBox");
-  const origImg = document.getElementById("origImg");
-  const procImg = document.getElementById("procImg");
-  const splitSlider = document.getElementById("splitSlider");
+  const previewImg = document.getElementById("previewImg");
   const pageStepperLabel = document.getElementById("pageStepperLabel");
   const prevPageBtn = document.getElementById("prevPageBtn");
   const nextPageBtn = document.getElementById("nextPageBtn");
-  const inkSavedBadge = document.getElementById("inkSavedBadge");
 
   // Elements - Print Details
   const studentNameInput = document.getElementById("studentName");
@@ -81,12 +74,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const advancedSettingsToggle = document.getElementById("advancedSettingsToggle");
   const advancedSummary = document.getElementById("advancedSummary");
   const bindingEdgeControl = document.getElementById("bindingEdgeControl");
-  const invertColorToggle = document.getElementById("invertColorToggle");
   const collateControl = document.getElementById("collateControl");
   const nupControl = document.getElementById("nupControl");
 
   // Elements - Eco Ticker
-  const metricInk = document.getElementById("metricInk");
   const metricSheets = document.getElementById("metricSheets");
   const metricTrees = document.getElementById("metricTrees");
   const propagandaQuote = document.getElementById("propagandaQuote");
@@ -112,23 +103,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const connectModalUrl = document.getElementById("connectModalUrl");
   const qrCanvasContainer = document.getElementById("qrCanvasContainer");
 
-  const adModal = document.getElementById("adModal");
-  const openAdModalBtn = document.getElementById("openAdModalBtn");
-  const closeAdModalBtn = document.getElementById("closeAdModalBtn");
-  const submitAdBtn = document.getElementById("submitAdBtn");
-  const newAdTitle = document.getElementById("newAdTitle");
-  const newAdTagline = document.getElementById("newAdTagline");
-  const newAdDesc = document.getElementById("newAdDesc");
-  const newAdContact = document.getElementById("newAdContact");
-  const newAdBadge = document.getElementById("newAdBadge");
-  const adBadge = document.getElementById("adBadge");
-  const adTitle = document.getElementById("adTitle");
-  const adTagline = document.getElementById("adTagline");
-  const adDesc = document.getElementById("adDesc");
-  const adContact = document.getElementById("adContact");
-  const prevAdBtn = document.getElementById("prevAdBtn");
-  const nextAdBtn = document.getElementById("nextAdBtn");
-
   // =========================================================================
   // 1. Theme Management (Light / Dark / Auto Manual Switcher)
   // =========================================================================
@@ -138,8 +112,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       document.documentElement.setAttribute("data-theme", "auto");
     }
-    localStorage.setItem("inkyard_theme", theme);
-    localStorage.setItem("inksaver_theme", theme);
+    try { localStorage.setItem("inkyard_theme", theme); } catch {}
     
     // Update theme switcher buttons
     [themeLightBtn, themeDarkBtn, themeAutoBtn].forEach(btn => {
@@ -150,8 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
     else if (themeAutoBtn) themeAutoBtn.classList.add("active");
   }
 
-  const savedTheme = localStorage.getItem("inkyard_theme") || localStorage.getItem("inksaver_theme") || "auto";
-  applyTheme(savedTheme);
+  applyTheme(document.documentElement.dataset.theme || "auto");
 
   if (themeLightBtn) themeLightBtn.addEventListener("click", () => applyTheme("light"));
   if (themeDarkBtn) themeDarkBtn.addEventListener("click", () => applyTheme("dark"));
@@ -160,27 +132,107 @@ document.addEventListener("DOMContentLoaded", () => {
   // =========================================================================
   // 2. Student Name & Network Portal Info
   // =========================================================================
-  // Printer status polling
-  async function checkStatus() {
+  // Direct printing is independent of gateway availability and credentials.
+  const directRoute = document.getElementById("directRoute");
+  const serverRoute = document.getElementById("serverRoute");
+  const directPanel = document.getElementById("directPanel");
+  const gatewayPanel = document.getElementById("gatewayPanel");
+  const gateway = gatewayPanel.dataset.origin;
+  const ippUri = document.getElementById("ippUri");
+  const checkIpp = document.getElementById("checkIpp");
+  const ippResult = document.getElementById("ippResult");
+  const resetHint = I18n.resetText(ippResult);
+  let direct = false, checking = false, routeVersion = 0;
+
+  function connection(label, state = "pending") {
+    bind(printerStatusText, label, zh(label));
+    printerStatusDot.className = "status-dot " + state;
+  }
+
+  async function selectRoute(useDirect) {
+    const version = ++routeVersion;
+    direct = useDirect;
+    for (const [button, active] of [[directRoute, direct], [serverRoute, !direct]]) {
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    document.getElementById("serverSubtitle").hidden = direct;
+    document.getElementById("directSubtitle").hidden = !direct;
+    directPanel.hidden = !direct;
+    gatewayPanel.hidden = direct;
+    openStatsBtn.hidden = direct || !!gateway;
+    studentNameInput.required = !direct;
+    ippUri.required = direct;
+    canPrint = direct;
+    checking = false;
+    checkIpp.disabled = false;
+    refreshActions();
+    if (direct) {
+      resetHint();
+      connection("Direct IPP");
+      return;
+    }
+    connection("Checking server…");
+    bind(printerIpInput, "Checking…", "正在检查…", "value");
+    const info = document.getElementById("gatewayInfo");
+    const origin = gateway || location.origin;
+    function gatewayInfo(en = "", cn = "") {
+      bind(info, "Gateway · " + origin + en, "打印服务器 · " + origin + cn);
+    }
+    gatewayInfo();
     try {
-      const res = await fetch("/api/printer_status");
+      const res = await fetch(gateway + "/api/printer_status", {redirect: "error", signal: AbortSignal.timeout(10000)});
+      if (!res.ok) throw Error();
       const data = await res.json();
-      canPrint = data.enabled;
-      printerIpInput.value = data.ip || "Local processing only";
-      printerStatusDot.classList.toggle("offline", !data.online);
-      printerStatusText.textContent = !canPrint ? "Local only" :
-        data.online ? "Printer reachable" : "Printer unavailable";
+      if (version !== routeVersion) return;
+      canPrint = Boolean(data.enabled);
+      bind(printerIpInput, data.ip || "Not configured", data.ip || "未配置", "value");
+      connection(!canPrint ? "Server not configured" : data.online ? "Server ready" : "Printer unreachable",
+        canPrint && data.online ? "" : "offline");
+      if (!canPrint) gatewayInfo(" · Configure the printer on the server.", " · 请在服务器上配置打印机。");
     } catch {
-      canPrint = false;
-      printerStatusDot.classList.add("offline");
-      printerStatusText.textContent = "Gateway offline";
+      if (version !== routeVersion) return;
+      bind(printerIpInput, "Unavailable", "不可用", "value");
+      connection("Server unavailable", "offline");
+      gatewayInfo(" · Check the gateway address and try Server again.", " · 请检查服务器地址，然后重新选择服务器打印。");
     }
     refreshActions();
   }
-  checkStatus();
-  setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
 
-  // =========================================================================
+  async function verifyDirect(showFailure = false) {
+    const version = ++routeVersion;
+    checking = true;
+    checkIpp.disabled = true;
+    refreshActions();
+    connection("Checking IPP…");
+    bind(ippResult, "Checking the printer without sending a file…", "正在检查打印机，不会发送文件…");
+    try {
+      const target = await DirectIPP.check(ippUri.value);
+      if (version !== routeVersion) return;
+      connection("IPP ready", "");
+      bind(ippResult, "Printer accepts PDF over IPP.", "打印机支持通过 IPP 接收 PDF。");
+      return target;
+    } catch (error) {
+      if (version === routeVersion) {
+        connection("IPP unavailable", "offline");
+        bind(ippResult, error.message, zh(error.message));
+        if (showFailure) showToast(error.message, true);
+      }
+    } finally {
+      if (version === routeVersion) {
+        checking = false;
+        checkIpp.disabled = false;
+        refreshActions();
+      }
+    }
+  }
+
+  checkIpp.addEventListener("click", () => verifyDirect());
+  ippUri.addEventListener("input", () => selectRoute(true));
+  directRoute.addEventListener("click", () => selectRoute(true));
+  serverRoute.addEventListener("click", () => selectRoute(false));
+  selectRoute(false);
+
   // 3. Batch File Upload & Document Queue Management
   // =========================================================================
   if (dropZone) {
@@ -229,11 +281,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (busy || !files.length) return;
     busy = true;
     refreshActions();
-    let notice = "";
+    let notice;
+    function fileError(file, message) {
+      const prefix = file.name + " · ";
+      notice = [prefix + message, prefix + zh(message)];
+      showToast(notice[0], true, notice[1]);
+    }
     try {
       for (const file of files) {
-        localStatus.textContent = engine.worker ? "Opening " + file.name + " locally…" :
-          "Loading the local document engine (about 46 MB on first use)…";
+        if (!/\.pdf$/i.test(file.name)) {
+          fileError(file, "Only PDF files are supported.");
+          continue;
+        }
+        if (engine.worker) bind(localStatus, "Opening " + file.name + " locally…", "正在本机打开 " + file.name + "…");
+        else bind(localStatus, "Loading the local document engine (about 31 MB on first use)…",
+          "正在加载本地 PDF 处理组件（首次使用需下载约 31 MB）…");
         try {
           const doc = await engine.submit({op: "open", file});
           doc.filename = file.name;
@@ -241,33 +303,33 @@ document.addEventListener("DOMContentLoaded", () => {
           doc.file_size = (doc.size / 1024).toFixed(0) + " KB";
           doc.selectedPages = selectedRange("all", doc.total_pages);
           doc.pageRange = "all";
-          doc.approximate = /\.(docx|pptx|pages)$/i.test(file.name);
           uploadedDocs.push(doc);
           if (!currentDoc) setActiveDocument(doc);
           else renderDocQueue();
         } catch (err) {
-          notice = file.name + " · " + err.message;
-          showToast(notice, true);
+          fileError(file, err.message);
         }
       }
     } finally {
       busy = false;
-      localStatus.textContent = notice || localHint();
+      if (notice) bind(localStatus, ...notice);
+      else localHint();
       refreshActions();
     }
   }
 
-  function localHint() {
-    if (uploadedDocs.some(doc => doc.approximate)) {
-      return "Office and Pages previews may omit formatting or content. Check every page or open a PDF export.";
-    }
-    return "Files stay on this device until you send a print job.";
+  const localHint = I18n.resetText(localStatus);
+
+  function normalizedRange() {
+    const value = pageRangeInput.value.trim().replaceAll("，", ",");
+    return value === "全部" ? "all" : value;
   }
 
   function refreshActions() {
     const selected = currentDoc && selectedPages.size > 0;
-    printBtn.disabled = busy || !selected || !canPrint;
-    batchPrintBtn.disabled = busy || !canPrint;
+    const ready = canPrint && !checking && (!direct || !!ippUri.value.trim());
+    printBtn.disabled = busy || !selected || !ready;
+    batchPrintBtn.disabled = busy || !ready || !uploadedDocs.length;
     downloadBtn.disabled = busy || !selected;
     pageRangeInput.setAttribute("aria-invalid", String(!!currentDoc && !selected));
   }
@@ -275,9 +337,14 @@ document.addEventListener("DOMContentLoaded", () => {
   function saveCurrentDocState() {
     if (currentDoc) {
       currentDoc.selectedPages = new Set(selectedPages);
-      currentDoc.pageRange = pageRangeInput.value;
+      currentDoc.pageRange = normalizedRange();
       if (jobNameInput) currentDoc.jobName = jobNameInput.value;
     }
+  }
+
+  function bindDetails(node, doc) {
+    const size = " • " + doc.file_size;
+    bind(node, doc.total_pages + (doc.total_pages === 1 ? " page" : " pages") + size, doc.total_pages + " 页" + size);
   }
 
   function setActiveDocument(doc) {
@@ -289,19 +356,19 @@ document.addEventListener("DOMContentLoaded", () => {
     currentPage = 1;
 
     selectedPages = new Set(doc.selectedPages);
-    pageRangeInput.value = doc.pageRange;
+    pageRangeInput.value = doc.pageRange === "all" ? I18n.all() : doc.pageRange;
     clearPreview();
     // Update Print Details
     if (jobNameInput) jobNameInput.value = doc.jobName || doc.clean_title;
     if (docName) docName.textContent = doc.filename;
-    if (docDetails) docDetails.textContent = `${doc.total_pages} Page${doc.total_pages > 1 ? "s" : ""} • ${doc.file_size}`;
-    
+    if (docDetails) bindDetails(docDetails, doc);
+
     // Render components
     renderDocQueue();
     renderSidebarThumbnails(doc);
     
     fetchPreview();
-    updateEcoTicker();
+    updatePaperEstimate();
   }
 
   function renderDocQueue() {
@@ -318,7 +385,7 @@ document.addEventListener("DOMContentLoaded", () => {
       currentDoc = null;
       clearPreview();
       renderSidebarThumbnails(null);
-      updateEcoTicker();
+      updatePaperEstimate();
       return;
     }
 
@@ -327,7 +394,7 @@ document.addEventListener("DOMContentLoaded", () => {
     dropZone.classList.add("compact");
     if (queueBadge) {
       queueBadge.style.display = "inline-block";
-      queueBadge.textContent = `${uploadedDocs.length} file${uploadedDocs.length > 1 ? "s" : ""} in queue`;
+      bind(queueBadge, `${uploadedDocs.length} file${uploadedDocs.length > 1 ? "s" : ""} in queue`, `队列中有 ${uploadedDocs.length} 个文件`);
     }
 
     if (batchPrintBtn && batchCountBadge) {
@@ -352,16 +419,18 @@ document.addEventListener("DOMContentLoaded", () => {
           </svg>
           <div class="queue-item-info">
             <div class="queue-item-name" ></div>
-            <div class="queue-item-sub">${doc.total_pages} page${doc.total_pages > 1 ? "s" : ""} • ${doc.file_size}</div>
+            <div class="queue-item-sub"></div>
           </div>
         </div>
         <div class="queue-item-actions">
-          ${isActive ? '<span class="queue-active-badge">Active</span>' : ""}
-          <button type="button" class="queue-remove-btn" title="Remove file" data-id="${doc.doc_id}">×</button>
+          ${isActive ? '<span class="queue-active-badge"></span>' : ""}
+          <button type="button" class="queue-remove-btn">×</button>
         </div>
       `;
 
       const label = item.querySelector(".queue-item-name");
+      bindDetails(item.querySelector(".queue-item-sub"), doc);
+      if (isActive) bind(item.querySelector(".queue-active-badge"), "Active", "当前文件");
       label.textContent = doc.filename;
       label.title = doc.filename;
       item.addEventListener("click", (e) => {
@@ -370,6 +439,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
 
       const removeBtn = item.querySelector(".queue-remove-btn");
+      bind(removeBtn, "Remove file", "移除文件", "title");
       removeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         removeDocument(doc.doc_id);
@@ -391,7 +461,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       renderDocQueue();
     }
-    localStatus.textContent = localHint();
+    localHint();
     showToast("Document removed from queue");
   }
 
@@ -412,7 +482,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!image.isConnected) continue;
       engine.submit({op: "thumb", id: image.dataset.doc, page: Number(image.dataset.page)})
         .then(blob => { if (image.isConnected) image.src = engine.url(blob); })
-        .catch(err => { if (err.name !== "AbortError") image.alt = "No thumbnail"; });
+        .catch(err => { if (err.name !== "AbortError") bind(image, "No thumbnail", "无缩略图", "alt"); });
     }
   }, {root: pageThumbnailGallery, rootMargin: "200px"});
 
@@ -423,7 +493,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!doc || !doc.total_pages) {
       sidebarEmptyState.style.display = "block";
       pageThumbnailGallery.style.display = "none";
-      sidebarPageCount.textContent = "0 pages";
+      bind(sidebarPageCount, "0 pages", "0 页");
       return;
     }
 
@@ -440,21 +510,23 @@ document.addEventListener("DOMContentLoaded", () => {
       card.dataset.page = p;
 
       card.innerHTML = `
-        <div class="page-thumb-paper" title="Click to view Page ${p}">
-          <img data-doc="${doc.doc_id}" data-page="${p}" class="page-thumb-img" alt="Page ${p}" loading="lazy">
-          <div class="floating-page-pill" title="Toggle Page ${p} inclusion in print job">
+        <div class="page-thumb-paper">
+          <img data-doc="${doc.doc_id}" data-page="${p}" class="page-thumb-img" loading="lazy">
+          <div class="floating-page-pill">
             <div class="pill-check-disc ${isSelected ? "" : "unchecked"}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <polyline points="20 6 9 17 4 12"></polyline>
               </svg>
             </div>
-            <span class="pill-page-text">Page ${p} of ${doc.total_pages}</span>
+            <span class="pill-page-text"></span>
           </div>
         </div>
       `;
 
       // 1. Clicking the floating pill or checkmark toggles whether that page is printed
       const pill = card.querySelector(".floating-page-pill");
+      bind(pill, `Toggle Page ${p} inclusion in print job`, `选择或取消第 ${p} 页`, "title");
+      bind(pill.querySelector(".pill-page-text"), `Page ${p} of ${doc.total_pages}`, `第 ${p} / ${doc.total_pages} 页`);
       pill.addEventListener("click", (e) => {
         e.stopPropagation();
         togglePageSelection(p, card);
@@ -462,6 +534,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // 2. Clicking the paper thumbnail switches the live comparison preview to that page
       const paper = card.querySelector(".page-thumb-paper");
+      bind(paper, `Click to view Page ${p}`, `查看第 ${p} 页`, "title");
+      bind(paper.querySelector("img"), `Page ${p}`, `第 ${p} 页`, "alt");
       paper.addEventListener("click", () => {
         currentPage = p;
         updatePreviewActiveThumbnail();
@@ -491,10 +565,10 @@ document.addEventListener("DOMContentLoaded", () => {
     syncPageRangeFromSet();
     if (currentDoc) {
       currentDoc.selectedPages = new Set(selectedPages);
-      currentDoc.pageRange = pageRangeInput.value;
+      currentDoc.pageRange = normalizedRange();
     }
     updateSidebarCount();
-    updateEcoTicker();
+    updatePaperEstimate();
 
     // Also navigate preview to this page
     if (currentPage !== p) {
@@ -506,10 +580,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateSidebarCount() {
     if (!currentDoc) {
-      sidebarPageCount.textContent = "0 pages";
+      bind(sidebarPageCount, "0 pages", "0 页");
       return;
     }
-    sidebarPageCount.textContent = `${selectedPages.size} of ${currentDoc.total_pages} selected`;
+    bind(sidebarPageCount, `${selectedPages.size} of ${currentDoc.total_pages} selected`,
+      `已选 ${selectedPages.size} / ${currentDoc.total_pages} 页`);
   }
 
   function updatePreviewActiveThumbnail() {
@@ -527,7 +602,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function syncPageRangeFromSet() {
     if (!currentDoc) return;
     if (selectedPages.size === currentDoc.total_pages) {
-      pageRangeInput.value = "all";
+      pageRangeInput.value = I18n.all();
       return;
     }
     if (selectedPages.size === 0) {
@@ -555,11 +630,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function syncSetFromPageRangeText() {
     if (!currentDoc) return;
-    selectedPages = selectedRange(pageRangeInput.value, currentDoc.total_pages);
+    selectedPages = selectedRange(normalizedRange(), currentDoc.total_pages);
 
     if (currentDoc) {
       currentDoc.selectedPages = new Set(selectedPages);
-      currentDoc.pageRange = pageRangeInput.value;
+      currentDoc.pageRange = normalizedRange();
     }
 
     // Update thumbnail cards
@@ -577,7 +652,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     updateSidebarCount();
-    updateEcoTicker();
+    updatePaperEstimate();
   }
 
   if (selectAllPagesBtn) {
@@ -585,7 +660,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!currentDoc) return;
       selectedPages = new Set();
       for (let p = 1; p <= currentDoc.total_pages; p++) selectedPages.add(p);
-      pageRangeInput.value = "all";
+      pageRangeInput.value = I18n.all();
       currentDoc.selectedPages = new Set(selectedPages);
       currentDoc.pageRange = "all";
       const cards = pageThumbnailGallery.querySelectorAll(".page-thumb-card");
@@ -595,7 +670,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (disc) disc.classList.remove("unchecked");
       });
       updateSidebarCount();
-      updateEcoTicker();
+      updatePaperEstimate();
     });
   }
 
@@ -613,14 +688,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (disc) disc.classList.add("unchecked");
       });
       updateSidebarCount();
-      updateEcoTicker();
+      updatePaperEstimate();
     });
   }
 
   pageRangeInput.addEventListener("input", syncSetFromPageRangeText);
 
   // =========================================================================
-  // 5. Collapsible Advanced Settings (Binding, Invert Color, Collate, N-Up)
+  // 5. Collapsible Advanced Settings (Binding, Collate, N-Up)
   // =========================================================================
   if (advancedSettingsToggle) {
     advancedSettingsToggle.addEventListener("click", () => {
@@ -632,15 +707,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const bindLabel = currentBinding === "long" ? "Long edge" : "Short edge";
     const collLabel = currentCollate ? "Collate" : "Group";
     const nupLabel = `${currentNup}-Up`;
-    const invLabel = currentInvertColor ? " • Negative" : "";
-    advancedSummary.textContent = `${bindLabel} • ${collLabel} • ${nupLabel}${invLabel}`;
+    bind(advancedSummary, `${bindLabel} • ${collLabel} • ${nupLabel}`,
+      `${currentBinding === "long" ? "长边翻转" : "短边翻转"} · ${currentCollate ? "逐份" : "分组"} · 每面 ${currentNup} 页`);
   }
 
-  // Ensure Inverse Color defaults to false / unchecked on page load
-  if (invertColorToggle) {
-    invertColorToggle.checked = false;
-    currentInvertColor = false;
-  }
   updateAdvancedSummary();
 
   // 1. Binding Edge Control
@@ -652,21 +722,6 @@ document.addEventListener("DOMContentLoaded", () => {
         currentBinding = btn.dataset.binding || "long";
         updateAdvancedSummary();
       });
-    });
-  }
-
-  // 2. Inverse Color Toggle
-  if (invertColorToggle) {
-    invertColorToggle.addEventListener("change", async (e) => {
-      currentInvertColor = e.target.checked;
-      updateAdvancedSummary();
-      await fetchPreview(); // Refresh comparison preview immediately
-      if (currentInvertColor && currentDoc) {
-        // If current preview is available and has light background, show intelligent notification
-        if (currentDoc.preview && currentDoc.preview.is_dark_bg === false) {
-          showToast("Smart Protection: Document has a light background. White paper kept pure white to save ink! (浅色文档智能保护：自动保持纯白背景)");
-        }
-      }
     });
   }
 
@@ -690,35 +745,22 @@ document.addEventListener("DOMContentLoaded", () => {
         btn.classList.add("active");
         currentNup = parseInt(btn.dataset.nup) || 1;
         updateAdvancedSummary();
-        updateEcoTicker();
+        updatePaperEstimate();
       });
     });
   }
 
   // =========================================================================
-  // 6. Live Before/After Preview & Mode Selector
-  // =========================================================================
-  document.querySelectorAll(".mode-card").forEach((card) => {
-    card.addEventListener("click", () => {
-      document.querySelectorAll(".mode-card").forEach((c) => c.classList.remove("active"));
-      card.classList.add("active");
-      currentMode = card.dataset.mode;
-      fetchPreview();
-      updateEcoTicker();
-    });
-  });
-
-  duplexToggle.addEventListener("change", updateEcoTicker);
-  copiesInput.addEventListener("input", updateEcoTicker);
+  // 6. PDF preview
+  duplexToggle.addEventListener("change", updatePaperEstimate);
+  copiesInput.addEventListener("input", updatePaperEstimate);
 
   let previewVersion = 0;
   function clearPreview() {
     previewVersion++;
     engine.cancel("preview");
-    for (const img of [origImg, procImg]) {
-      if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
-      img.removeAttribute("src");
-    }
+    if (previewImg.src.startsWith("blob:")) URL.revokeObjectURL(previewImg.src);
+    previewImg.removeAttribute("src");
     previewContainer.classList.remove("active");
   }
 
@@ -727,18 +769,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const version = ++previewVersion;
     engine.cancel("preview");
     previewBox.style.visibility = "hidden";
-    pageStepperLabel.textContent = "Rendering page " + currentPage + "…";
+    bind(pageStepperLabel, `Rendering page ${currentPage}…`, `正在生成第 ${currentPage} 页预览…`);
     try {
       const result = await engine.submit({op: "preview", id: currentDoc.doc_id,
-        page: currentPage, mode: currentMode, invert: currentInvertColor});
+        page: currentPage});
       if (version !== previewVersion) return;
-      currentDoc.preview = { is_dark_bg: result.is_dark_bg, saving: result.ink_saved_pct };
-      updateEcoTicker();
-      for (const [image, blob] of [[origImg, result.original], [procImg, result.processed]]) {
-        if (image.src.startsWith("blob:")) URL.revokeObjectURL(image.src);
-        image.src = URL.createObjectURL(blob);
-      }
-      await Promise.all([origImg.decode(), procImg.decode()]);
+      if (previewImg.src.startsWith("blob:")) URL.revokeObjectURL(previewImg.src);
+      previewImg.src = URL.createObjectURL(result.image);
+      await previewImg.decode();
       if (version !== previewVersion) return;
       previewBox.style.visibility = "";
       renderPreview(result);
@@ -751,25 +789,14 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderPreview(preview) {
-    pageStepperLabel.textContent = `Page ${preview.page} of ${preview.total_pages}`;
-    inkSavedBadge.textContent = `${preview.ink_saved_pct}% Ink Spared`;
+    bind(pageStepperLabel, `Page ${preview.page} of ${preview.total_pages}`,
+      `第 ${preview.page} 页，共 ${preview.total_pages} 页`);
     
     prevPageBtn.disabled = preview.page <= 1;
     nextPageBtn.disabled = preview.page >= preview.total_pages;
     
     previewContainer.classList.add("active");
-    splitSlider.value = 50;
-    if (previewBox) {
-      previewBox.style.setProperty("--split-pos", "50%");
-    }
   }
-
-  splitSlider.addEventListener("input", (e) => {
-    const val = e.target.value;
-    if (previewBox) {
-      previewBox.style.setProperty("--split-pos", `${val}%`);
-    }
-  });
 
   prevPageBtn.addEventListener("click", () => {
     if (currentPage > 1) {
@@ -788,9 +815,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // =========================================================================
-  // 7. Eco-Ticker & Sustainability Propaganda Calculations
+  // 7. Paper usage
   // =========================================================================
-  function updateEcoTicker() {
+  function updatePaperEstimate() {
     refreshActions();
     const copies = Math.max(1, Number(copiesInput.value) || 1);
     const printedPages = currentDoc ? selectedPages.size : 0;
@@ -800,25 +827,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const physicalSheetsUsed = Math.ceil(sides / (isDuplex ? 2 : 1)) * copies;
     const sheetsSaved = totalJobPages - physicalSheetsUsed;
 
-    const modePctMap = {
-      normal: 0.0,
-      eco: 25.0,
-      matrix: 50.0,
-      slide_clean: 60.0,
-      line_art: 75.0
-    };
-    const pct = currentDoc?.preview?.saving ?? modePctMap[currentMode];
-    
-    const inkSavedMl = (totalJobPages * 0.05 * (pct / 100.0)).toFixed(2);
     const trees = (sheetsSaved / 8333.0).toFixed(4);
-
-    metricInk.textContent = `~${inkSavedMl} mL`;
-    metricSheets.textContent = `${sheetsSaved} sheets`;
+    bind(metricSheets, `${sheetsSaved} sheets`, `${sheetsSaved} 张`);
     metricTrees.textContent = `${trees}`;
 
-    propagandaQuote.textContent = printedPages ?
-      physicalSheetsUsed + " sheets for " + copies + " copies · " + currentNup + " page(s) per side" :
-      "Select pages to estimate paper use.";
+    if (printedPages) {
+      bind(propagandaQuote, `${physicalSheetsUsed} sheets for ${copies} copies · ${currentNup} page(s) per side`,
+        `${copies} 份共需 ${physicalSheetsUsed} 张纸 · 每面 ${currentNup} 页`);
+    } else {
+      bind(propagandaQuote, "Select pages to estimate paper use.", "选择页码后可估算用纸量。");
+    }
   }
 
   function jobId() {
@@ -833,21 +851,24 @@ document.addEventListener("DOMContentLoaded", () => {
     const status = document.getElementById("jobProgress");
     const docs = action === "batch" ? uploadedDocs : [currentDoc];
     const name = studentNameInput.value.trim();
-    const token = accessCode.value.trim();
-    if (!local && (!name || !token || !copiesInput.value || !copiesInput.checkValidity())) {
-      showToast("Enter a name, print access code and a valid number of copies.", true);
-      (!name ? studentNameInput : !token ? accessCode : copiesInput).focus();
+    if (!local && !direct && !name) {
+      showToast("Enter a name or alias.", true);
+      studentNameInput.focus();
+      return;
+    }
+    if (!local && (!copiesInput.value || !copiesInput.checkValidity())) {
+      copiesInput.reportValidity();
       return;
     }
     const jobs = docs.map(doc => ({
       title: doc.jobName?.trim() || doc.clean_title,
-      task: {id: doc.doc_id, mode: currentMode, pages: doc.pageRange,
-        invert: currentInvertColor, nup: currentNup},
+      task: {id: doc.doc_id, pages: doc.pageRange, nup: currentNup},
       count: doc.selectedPages.size,
     }));
     const invalid = jobs.find(job => !job.count);
     if (invalid) {
-      showToast("Select valid pages for " + invalid.title + " or remove it first.", true);
+      showToast("Select valid pages for " + invalid.title + " or remove it first.", true,
+        `请为“${invalid.title}”选择有效页码，或先移除该文件。`);
       return;
     }
     const options = {student_name: name, copies: Number(copiesInput.value),
@@ -858,32 +879,42 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelector(".main-content").inert = true;
     status.hidden = false;
     try {
+      let target;
+      if (!local && direct) {
+        bind(status, "Checking IPP support…", "正在检查 IPP 支持情况…");
+        target = await verifyDirect(true);
+        if (!target) return;
+      }
       for (const {title, task, count} of jobs) {
         const progress = (i, total) => {
-          status.textContent = title + " · Processing page " + i + " of " + total;
+          bind(status, `${title} · Processing page ${i} of ${total}`, `${title} · 正在处理第 ${i} / ${total} 页`);
         };
         try {
           progress(1, count);
-          const {blob, metrics} = await engine.export(task, progress);
+          const {blob} = await engine.export(task, progress);
           if (local) {
             const link = document.createElement("a");
             link.href = URL.createObjectURL(blob);
-            link.download = title + "_" + task.mode + "_inkyard.pdf";
+            link.download = title + "_inkyard.pdf";
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 30000);
             return;
           }
-          status.textContent = "Sending " + title + " to the print gateway…";
+          if (target) {
+            bind(status, `Sending ${title} directly to the printer…`, `正在将“${title}”直接发送到打印机…`);
+            const detail = await DirectIPP.print(target, {...options, job_name: title}, blob);
+            results.push({title, ok: true, detail});
+            continue;
+          }
+          bind(status, `Sending ${title} to the print gateway…`, `正在将“${title}”发送到打印服务器…`);
           const meta = {...options, job_id: jobId(), job_name: title, nup: task.nup,
-            pages: count, saving: metrics.avg_ink_saved_pct};
-          const response = await fetch("/api/print", {
-            method: "POST", body: blob, headers: {
+            pages: count, saving: 0};
+          const response = await fetch(gateway + "/api/print", {
+            method: "POST", redirect: "error", body: blob, headers: {
               "Content-Type": "application/pdf",
-              "Authorization": "Bearer " + token,
               "X-InkYard-Job": encodeURIComponent(JSON.stringify(meta))
             }
           });
-          if ([401,403].includes(response.status)) throw Error("Check the print access code.");
           if (response.status === 413) throw Error("PDF too large. Select fewer pages.");
           const result = await response.json();
           if (!response.ok || !result.success) throw Error(result.error || "Submission not confirmed.");
@@ -897,10 +928,10 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (!local) {
         const sent = results.filter(item => item.ok).length;
-        document.getElementById("resultHeading").textContent = sent + " of " + results.length + " sent";
+        bind(document.getElementById("resultHeading"), `${sent} of ${results.length} sent`, `已发送 ${sent} / ${results.length} 个任务`);
         document.getElementById("resultDetails").replaceChildren(...results.map(item => {
           const line = document.createElement("p");
-          line.textContent = item.title + " — " + item.detail;
+          bind(line, item.title + " — " + item.detail, item.title + " — " + zh(item.detail));
           line.classList.toggle("job-error", !item.ok);
           return line;
         }));
@@ -910,18 +941,26 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelector(".main-content").inert = false;
       status.hidden = true;
       busy = false;
-      localStatus.textContent = localHint();
+      localHint();
       refreshActions();
     }
   }
 
-  updateEcoTicker();
+  updatePaperEstimate();
   printBtn.addEventListener("click", () => processSelection("print"));
   downloadBtn.addEventListener("click", () => processSelection("download"));
   batchPrintBtn.addEventListener("click", () => processSelection("batch"));
 
   // 9. Connect Device / QR Code Modal
   // =========================================================================
+  if (!heroPortalUrl.textContent.trim()) {
+    const here = location.origin + location.pathname;
+    heroPortalUrl.textContent = here;
+    connectModalUrl.value = here;
+    const code = connectModal.querySelector("code");
+    if (code) code.textContent = here;
+  }
+
   function renderQrCode(targetUrl) {
     if (!qrCanvasContainer || !window.QRCode) return;
     const url = targetUrl || (heroPortalUrl && heroPortalUrl.textContent.trim().startsWith("http")
@@ -964,6 +1003,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (openConnectBtn) openConnectBtn.addEventListener("click", showConnectModal);
   if (networkBadge) networkBadge.addEventListener("click", () => {
     const url = heroPortalUrl ? heroPortalUrl.textContent.trim() : window.location.href;
+    if (!navigator.clipboard) return showConnectModal();
     navigator.clipboard.writeText(url).then(() => {
       showToast("Portal link copied to clipboard!");
     }).catch(() => {
@@ -975,11 +1015,15 @@ document.addEventListener("DOMContentLoaded", () => {
     connectModal.classList.remove("active");
   });
 
-  if (copyUrlBtn) copyUrlBtn.addEventListener("click", () => {
+  if (copyUrlBtn) copyUrlBtn.addEventListener("click", async () => {
     if (connectModalUrl) {
       connectModalUrl.select();
-      navigator.clipboard.writeText(connectModalUrl.value);
-      showToast("Portal link copied to clipboard!");
+      try {
+        await navigator.clipboard.writeText(connectModalUrl.value);
+        showToast("Portal link copied to clipboard!");
+      } catch {
+        showToast("Copy the selected link manually.", false, "请手动复制已选中的网址。");
+      }
     }
   });
 
@@ -988,113 +1032,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // =========================================================================
-  // 10. Student Announcements / Campus Notice Board
-  // =========================================================================
-  async function loadAds() {
-    try {
-      const res = await fetch("/api/ads");
-      if (res.ok) {
-        adsList = await res.json();
-        currentAdIndex = 0;
-        renderCurrentAd();
-      }
-    } catch (e) {
-      console.warn("Could not load student ads:", e);
-    }
-  }
-
-  function renderCurrentAd() {
-    if (!adsList || adsList.length === 0) return;
-    const ad = adsList[currentAdIndex % adsList.length];
-    if (adBadge) adBadge.textContent = ad.badge || "Club Notice";
-    if (adTitle) adTitle.textContent = ad.title;
-    if (adTagline) adTagline.textContent = ad.tagline || "";
-    if (adDesc) adDesc.textContent = ad.desc || "";
-    if (adContact) adContact.textContent = `Contact: ${ad.contact || "@school"}`;
-  }
-
-  if (prevAdBtn) prevAdBtn.addEventListener("click", () => {
-    if (adsList.length > 0) {
-      currentAdIndex = (currentAdIndex - 1 + adsList.length) % adsList.length;
-      renderCurrentAd();
-    }
-  });
-
-  if (nextAdBtn) nextAdBtn.addEventListener("click", () => {
-    if (adsList.length > 0) {
-      currentAdIndex = (currentAdIndex + 1) % adsList.length;
-      renderCurrentAd();
-    }
-  });
-
-  setInterval(() => {
-    if (adsList.length > 1) {
-      currentAdIndex = (currentAdIndex + 1) % adsList.length;
-      renderCurrentAd();
-    }
-  }, 14000);
-
-  loadAds();
-
-  if (openAdModalBtn) openAdModalBtn.addEventListener("click", () => adModal.classList.add("active"));
-  if (closeAdModalBtn) closeAdModalBtn.addEventListener("click", () => adModal.classList.remove("active"));
-
-  if (submitAdBtn) {
-    submitAdBtn.addEventListener("click", async () => {
-      const title = newAdTitle.value.trim();
-      if (!title) {
-        newAdTitle.focus();
-        showToast("Please enter an event or project title!", true);
-        return;
-      }
-
-      const payload = {
-        title: title,
-        tagline: newAdTagline.value.trim(),
-        desc: newAdDesc.value.trim(),
-        contact: newAdContact.value.trim() || "@campus",
-        badge: newAdBadge.value
-      };
-
-      submitAdBtn.disabled = true;
-      submitAdBtn.textContent = "Publishing...";
-
-      try {
-        const res = await fetch("/api/ads", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + accessCode.value.trim() },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json().catch(() => ({error: "Enter a print access code in Print Details."}));
-        submitAdBtn.disabled = false;
-        submitAdBtn.textContent = "Publish Notice";
-
-        if (res.ok) {
-          adsList.unshift(data);
-          currentAdIndex = 0;
-          renderCurrentAd();
-          adModal.classList.remove("active");
-          newAdTitle.value = "";
-          newAdTagline.value = "";
-          newAdDesc.value = "";
-          newAdContact.value = "";
-          showToast("Notice posted to campus community board!");
-        } else {
-          showToast(data.error || "Failed to post notice", true);
-        }
-      } catch (e) {
-        submitAdBtn.disabled = false;
-        submitAdBtn.textContent = "Publish Notice";
-        showToast("Error posting notice: " + e.message, true);
-      }
-    });
-  }
-
-  // =========================================================================
   // 11. Modal Closers & Toast
   // =========================================================================
   if (closeModalBtn) closeModalBtn.addEventListener("click", () => successModal.classList.remove("active"));
   
+  closeStatsBtn.addEventListener("click", () => statsModal.classList.remove("active"));
+
   if (openStatsBtn) {
     openStatsBtn.addEventListener("click", async () => {
       try {
@@ -1103,7 +1046,6 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("statTotalJobs").textContent = stats.total_jobs;
         document.getElementById("statTotalPages").textContent = stats.total_pages;
         document.getElementById("statSheetsSaved").textContent = stats.total_sheets_saved;
-        document.getElementById("statInkSaved").textContent = `${stats.total_ink_saved_ml} mL`;
         document.getElementById("statTreesSaved").textContent = stats.trees_saved;
         document.getElementById("statDuplexRate").textContent = `${stats.duplex_adoption_rate}%`;
         statsModal.classList.add("active");
@@ -1164,7 +1106,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (connectModal) connectModal.classList.remove("active");
       if (successModal) successModal.classList.remove("active");
       if (statsModal) statsModal.classList.remove("active");
-      if (adModal) adModal.classList.remove("active");
       return;
     }
 
@@ -1202,9 +1143,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   let toastTimer;
-  function showToast(msg, isError = false) {
+  function showToast(msg, isError = false, cn = zh(msg)) {
     if (!toast) return;
-    toast.textContent = msg;
+    bind(toast, msg, cn);
     toast.style.background = isError ? "rgba(255, 59, 48, 0.95)" : "rgba(29, 29, 31, 0.95)";
     toast.classList.add("active");
     clearTimeout(toastTimer);

@@ -7,14 +7,15 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from docx import Document
-from pptx import Presentation
-from PIL import Image
 import pymupdf
 from playwright.sync_api import sync_playwright, expect
 from werkzeug.serving import make_server
 
 from server import app
+from build_static import build
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from functools import partial
+import struct
 from setup_runtime import prepare
 
 
@@ -24,7 +25,7 @@ class BrowserSmoke(unittest.TestCase):
         logging.getLogger("werkzeug").setLevel(logging.ERROR)
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             app.config, TESTING=True, DATABASE=Path(folder) / "jobs.sqlite3",
-            TOKENS=("test-only",), PRINTER_IP="192.0.2.1", PROTOCOL="ipp", DAILY_SHEETS=50,
+            TOKENS=(), PRINTER_IP="192.0.2.1", PROTOCOL="ipp",
         ), patch("server.printer_status", return_value={"ip": "192.0.2.1", "ports": {"631": True}}), \
                 patch("server.dispatch_print_job") as printer, sync_playwright() as pw:
             printer.side_effect = [{"success": True}, {"success": False}]
@@ -36,95 +37,100 @@ class BrowserSmoke(unittest.TestCase):
             browser = pw.chromium.launch(channel="chrome")
             page = browser.new_page(viewport={"width": 1360, "height": 900})
             page.set_default_timeout(90000)
-            errors, posts = [], []
+            errors, posts, urls = [], [], []
+            page.on("request", lambda r: urls.append(r.url))
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("request", lambda r: posts.append(r.url) if r.method != "GET" else None)
             url = f"http://127.0.0.1:{server.server_port}"
             page.goto(url)
+            language = page.locator("#language")
+            expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
+            expect(page.locator("#printerStatusText")).to_have_text("服务器已就绪")
+            expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#accessCode")).to_have_count(0)
+            language.select_option("en")
+            expect(page.locator("#printerStatusText")).to_have_text("Server ready")
+            page.click("#directRoute")
+            page.reload()
+            expect(language).to_have_value("en")
+            expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#printerStatusText")).to_have_text("Server ready")
+            language.select_option("zh-CN")
             with pymupdf.open() as pdf:
                 for i in range(5):
                     pdf.new_page(width=280, height=350).insert_text((20, 40), f"Example {i}")
                 original = pdf.tobytes()
             page.locator("#fileInput").set_input_files([
                 {"name": "first.pdf", "mimeType": "application/pdf", "buffer": original},
-                {"name": "second.txt", "mimeType": "text/plain", "buffer": "中文测试".encode()},
+                {"name": "second.PDF", "mimeType": "application/pdf", "buffer": original},
             ])
             expect(page.locator(".queue-item-name")).to_have_count(2, timeout=90000)
             expect(page.locator("#downloadBtn")).to_be_enabled(timeout=90000)
-            page.wait_for_function("document.getElementById('procImg').naturalWidth > 0")
-            # Exercise each original algorithm in the actual WASM worker.
-            for mode in ("matrix", "slide_clean", "line_art", "normal"):
-                previous = page.locator("#procImg").get_attribute("src")
-                page.click(f'[data-mode="{mode}"]')
-                page.wait_for_function("""src => {
-                  const img = document.getElementById("procImg");
-                  return img.src !== src && img.naturalWidth > 0;
-                }""", arg=previous)
+            page.wait_for_function("document.getElementById('previewImg').naturalWidth > 0")
+            self.assertEqual(page.locator("[data-mode], #invertColorToggle, #splitSlider, #metricInk").count(), 0)
+            self.assertFalse(any("office-" in u or "opencv" in u or "numpy" in u for u in urls))
+            with page.expect_download() as download:
+                page.click("#downloadBtn")
+            self.assertEqual(download.value.path().read_bytes(), original)
+            self.assertEqual([u for u in urls if "/api/" in u], [url + "/api/printer_status"] * 2)
+            expect(page.locator("#pageRange")).to_have_value("全部")
             page.fill("#studentName", "Test")
-            page.fill("#accessCode", "test-only")
             page.click("#deselectAllPagesBtn")
             page.click("#batchPrintBtn")
-            expect(page.locator("#toast")).to_contain_text("Select valid pages")
+            expect(page.locator("#toast")).to_contain_text("选择有效页码")
             page.locator(".queue-item-name").nth(1).click()
             page.locator(".queue-item-name").first.click()
             expect(page.locator("#downloadBtn")).to_be_disabled()
             page.fill("#pageRange", "1,999")
             expect(page.locator("#printBtn")).to_be_disabled()
-            page.fill("#pageRange", "1-4")
+            page.fill("#pageRange", "1，2-4")
             page.click("#advancedSettingsToggle")
             page.click('[data-nup="4"]')
             page.fill("#copiesInput", "2")
-            page.evaluate("""() => {
-              for (const mode of ['matrix','line_art','slide_clean','eco'])
-                document.querySelector('[data-mode="'+mode+'"]').click();
-              document.querySelectorAll('.page-thumb-paper')[2].click();
-            }""")
-            expect(page.locator("#pageStepperLabel")).to_have_text("Page 3 of 5", timeout=30000)
+            page.locator(".page-thumb-paper").nth(2).click()
+            expect(page.locator("#pageStepperLabel")).to_have_text("第 3 页，共 5 页", timeout=30000)
+            expect(page.locator("#advancedSummary")).to_contain_text("每面 4 页")
+            language.select_option("en")
+            expect(page.locator("#pageStepperLabel")).to_have_text("Page 3 of 5")
+            expect(page.locator("#advancedSummary")).to_contain_text("4-Up")
+            expect(page.locator("#studentName")).to_have_value("Test")
+            expect(page.locator("#pageRange")).to_have_value("1，2-4")
+            expect(page.locator("#queueBadge")).to_contain_text("2 files")
+            expect(page.locator("#sidebarPageCount")).to_have_text("4 of 5 selected")
+            expect(page.locator("#copiesInput")).to_have_value("2")
             with page.expect_download() as download:
                 page.click("#downloadBtn")
             output = download.value.path().read_bytes()
             with pymupdf.open(stream=output, filetype="pdf") as pdf:
                 self.assertEqual(len(pdf), 1)
             self.assertFalse(posts)
+            language.select_option("zh-CN")
             page.click("#batchPrintBtn")
-            expect(page.locator("#resultHeading")).to_have_text("1 of 2 sent", timeout=60000)
+            expect(page.locator("#resultHeading")).to_have_text("已发送 1 / 2 个任务", timeout=60000)
+            expect(page.locator("#resultDetails")).to_contain_text("已通过 IPP 发送")
             self.assertEqual(posts, [url + "/api/print"] * 2)
             self.assertEqual(printer.call_args_list[0].args[0], output)
             self.assertEqual(page.request.get(url + "/api/stats").json()["total_sheets_used"], 2)
             page.click("#closeModalBtn")
+            for lang in ("en", "zh-CN"):
+                language.select_option(lang)
+                page.click("#openStatsBtn")
+                expect(page.locator("#statsModal")).to_be_visible()
+                page.click("#closeStatsBtn")
+                expect(page.locator("#statsModal")).to_be_hidden()
             page.locator(".queue-item-name").nth(1).click()
-            page.click('[data-mode="normal"]')
             page.click('[data-nup="1"]')
             with page.expect_download() as download:
                 page.click("#downloadBtn")
-            with pymupdf.open(download.value.path(), filetype="pdf") as pdf:
-                self.assertIn("中文测试", pdf[0].get_text())
-            files = []
-            for ext in ("png", "docx", "pptx", "pages"):
-                path = Path(folder) / ("sample." + ext)
-                if ext == "png":
-                    Image.new("RGB", (240, 320), "blue").save(path)
-                if ext == "docx":
-                    doc = Document()
-                    doc.add_paragraph("Example")
-                    doc.save(path)
-                if ext == "pptx":
-                    slides = Presentation()
-                    slides.slides.add_slide(slides.slide_layouts[0]).shapes.title.text = "Example"
-                    slides.save(path)
-                if ext == "pages":
-                    with zipfile.ZipFile(path, "w") as archive:
-                        archive.writestr("QuickLook/Preview.pdf", original)
-                files.append(path)
-            page.locator("#fileInput").set_input_files(files)
-            expect(page.locator(".queue-item-name")).to_have_count(6, timeout=60000)
-            # Opening, rendering and saving must continue after the gateway goes away.
+            self.assertEqual(download.value.path().read_bytes(), original)
+            page.click("#directRoute")
+            expect(page.locator("#gatewayPanel")).to_be_hidden()
             page.context.set_offline(True)
-            page.locator(".queue-item-name").nth(2).click()
+            page.locator(".queue-item-name").first.click()
             with page.expect_download() as download:
                 page.click("#downloadBtn")
             with pymupdf.open(download.value.path(), filetype="pdf") as pdf:
-                self.assertEqual(len(pdf), 1)
+                self.assertEqual(len(pdf), 4)
             for width in (390, 320, 768, 1024):
                 page.set_viewport_size({"width": width, "height": 844})
                 page.wait_for_timeout(350)
@@ -133,5 +139,112 @@ class BrowserSmoke(unittest.TestCase):
                   .slice(0,8).map(e => e.className)""")
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, overflow)
             self.assertEqual(len(posts), 2)
+            self.assertFalse(errors)
+            browser.close()
+
+    def test_static_site_to_cross_origin_ipp(self):
+        requests, preflights, errors = [], [], []
+
+        class Printer(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_OPTIONS(self):
+                preflights.append(self.path)
+                self.send_response(204)
+                if self.path != "/blocked":
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Access-Control-Allow-Methods", "POST")
+                    self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                self.end_headers()
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                requests.append((self.path, dict(self.headers), body))
+                op = struct.unpack(">H", body[2:4])[0]
+                status = 0x040b if op == 2 and self.path == "/reject" else 0
+                result = b"\x01\x01" + struct.pack(">H", status) + body[4:8] + b"\x01"
+                if op == 11:
+                    result += b"\x04\x49\x00\x19document-format-supported\x00\x0aimage/jpeg"
+                    if self.path != "/no-pdf":
+                        result += b"\x49\x00\x00\x00\x0fapplication/pdf"
+                    result += b"\x23\x00\x14operations-supported\x00\x04\x00\x00\x00\x02"
+                else:
+                    result += b"\x02\x21\x00\x06job-id\x00\x04\x00\x00\x00\x17"
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Content-Type", "application/ipp")
+                self.end_headers()
+                self.wfile.write(result + b"\x03" if self.path != "/bad" or op != 2 else b"bad")
+
+        class Site(SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+        def serve(handler):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            return server.server_port
+
+        with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+            root = Path(folder)
+            archive = build(root / "static.zip")
+            with zipfile.ZipFile(archive) as bundle:
+                bundle.extractall(root / "site")
+            origin = "http://127.0.0.1:" + str(serve(partial(Site, directory=str(root))))
+            printer = "ipp://127.0.0.1:" + str(serve(Printer))
+            browser = pw.chromium.launch(channel="chrome")
+            page = browser.new_page()
+            urls = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("request", lambda r: urls.append(r.url))
+            page.goto(origin + "/site/")
+            expect(page.locator("#printerStatusText")).to_have_text("服务器不可用")
+            page.click("#directRoute")
+            page.select_option("#language", "en")
+            expect(page.locator("#ippResult")).to_contain_text("Checks PDF support")
+            expect(page.locator("#accessCode")).to_have_count(0)
+            with pymupdf.open() as doc:
+                doc.new_page().insert_text((50, 50), "Static PDF")
+                pdf = doc.tobytes()
+            upload = page.locator("#fileInput")
+            upload.set_input_files({"name": "wrong.txt", "mimeType": "text/plain", "buffer": pdf})
+            expect(page.locator("#localStatus")).to_contain_text("Only PDF")
+            upload.set_input_files({"name": "fake.pdf", "mimeType": "application/pdf", "buffer": b"Invalid file."})
+            expect(page.locator("#localStatus")).to_contain_text("not a PDF", timeout=60000)
+            expect(page.locator(".queue-item-name")).to_have_count(0)
+            upload.set_input_files({"name": "test.pdf", "mimeType": "application/pdf", "buffer": pdf})
+            expect(page.locator("#downloadBtn")).to_be_enabled(timeout=20000)
+            uri = page.locator("#ippUri")
+            for path, message in (("/blocked", "Cannot verify"), ("/no-pdf", "did not confirm")):
+                uri.fill(printer + path)
+                page.click("#printBtn")
+                expect(page.locator("#ippResult")).to_contain_text(message)
+            self.assertEqual([r[2][3] for r in requests], [11])
+            uri.fill(printer + "/ipp/print")
+            page.click("#checkIpp")
+            expect(page.locator("#ippResult")).to_contain_text("accepts PDF")
+            self.assertNotIn(b"%PDF-", requests[-1][2])
+            page.fill("#studentName", "测试")
+            page.fill("#copiesInput", "2")
+            for path, message in (("/ipp/print", "Job 23"), ("/reject", "0x040b"), ("/bad", "uncertain")):
+                uri.fill(printer + path)
+                page.click("#printBtn")
+                expect(page.locator("#successModal.active #resultDetails")).to_contain_text(message, timeout=10000)
+                page.click("#closeModalBtn")
+                self.assertEqual(requests[-1][0], path)
+                headers, body = requests[-1][1:]
+                self.assertNotIn("Authorization", headers)
+                self.assertEqual(headers["Content-Type"], "application/ipp")
+                self.assertIn((printer + path).encode(), body)
+                self.assertIn("测试".encode(), body)
+                self.assertIn(b"two-sided-long-edge", body)
+                self.assertIn(b"copies\x00\x04\x00\x00\x00\x02", body)
+                self.assertTrue(body.endswith(b"\x03" + pdf))
+            self.assertIn("/ipp/print", preflights)
+            self.assertEqual([r[2][3] for r in requests], [11, 11, 11, 2, 11, 2, 11, 2])
+            self.assertEqual([u for u in urls if "/api/" in u], [origin + "/api/printer_status"])
             self.assertFalse(errors)
             browser.close()

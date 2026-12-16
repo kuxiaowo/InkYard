@@ -13,7 +13,7 @@ class DocumentQueue {
   next() {
     if (this.active || !this.pending.length) return;
     if (!this.worker) {
-      this.worker = new Worker("/static/js/document-worker.js", {type: "module"});
+      this.worker = new Worker("./static/js/document-worker.js", {type: "module"});
       this.worker.onmessage = ({data}) => {
         if (data.progress) return this.active.progress?.(...data.progress);
         const job = this.active;
