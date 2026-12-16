@@ -20,7 +20,7 @@ python -m pip install -r requirements.txt
 python build_static.py
 ```
 
-Extract `InkYard-PDF.zip` on a static web host. Serve the files over HTTP(S) with JavaScript MIME types for `.js` and `.mjs`, and `application/wasm` for `.wasm`. Keep the directory structure. Opening the HTML via `file://` does not work with module workers. Python is needed for building the bundle only. The browser downloads about 31 MB of pinned runtime files on first use.
+Extract `InkYard-PDF.zip` on a static web host. Serve the files over HTTP(S) with JavaScript MIME types for `.js` and `.mjs`, and `application/wasm` for `.wasm`. Keep the directory structure. Opening the HTML via `file://` does not work with module workers. Python is needed for building the bundle only. The first PDF loads PDF.js and its parser worker (1.87 MB before HTTP compression). Fonts, CMaps and special image decoders load on demand from the same host. Editing a PDF loads a separate worker and pdf-lib (0.52 MB before compression). The portal does not load Python in the browser.
 
 To use a separate gateway, build with `python build_static.py --gateway https://print.example.edu` and configure `INKYARD_STATIC_ORIGIN` on the gateway. The gateway defaults to the site's own origin. Without a gateway, the static site supports local PDF processing and download only.
 
@@ -32,7 +32,7 @@ Install the dependencies as above and run `python server.py`. The portal also wo
 
 Opening, previewing and downloading PDFs do not upload them. Server printing sends the PDF and job details to the gateway, which validates the job and relays it in memory. The gateway records submission statistics in SQLite. Printers, proxies and system queues may retain copies.
 
-Select up to 20 PDFs totaling 100 MiB, up to 500 pages per file. Encrypted files are unsupported. Printing all pages one-up preserves the original PDF bytes, including metadata. The preview shows individual pages. Download the output to inspect imposed A4 sheets.
+Select up to 20 PDFs totaling 100 MiB, up to 500 pages per file. Encrypted files are unsupported. Printing all pages one-up preserves the original PDF bytes, including metadata. Two-up and four-up keep vector page content where possible. Pages with printable annotations are rendered to an image during imposition so the annotations are included. The preview shows individual pages. Download the output to inspect imposed A4 sheets.
 
 ## Tests
 

@@ -1,84 +1,122 @@
-// Only same-origin engine assets cross the network. Files live in the worker's MEMFS.
-import { loadPyodide } from "../runtime/pyodide.mjs";
+// Loaded only when exporting selected pages or imposing multiple pages on A4.
+import { PDFDocument, PDFName, PDFNumber } from "../runtime/pdf-lib-1.17.1/dist/pdf-lib.esm.min.js";
 
-const root = new URL("../runtime/", import.meta.url).href;
-let py, engine;
-const docs = new Map();
-const limit = 100 * 1024 * 1024;
-let serial = 0;
-
-async function start() {
-  py = await loadPyodide({ indexURL: root });
-  await py.loadPackage(["pymupdf", "pillow"]);
-  py.FS.mkdirTree("core");
-  for (const file of ["ink_saver.py", "browser_engine.py"]) {
-    const res = await fetch(new URL("../../engine/" + file, import.meta.url));
-    if (!res.ok) throw Error("Document engine unavailable");
-    py.FS.writeFile("core/" + file, await res.text());
-  }
-  engine = py.pyimport("core.browser_engine");
-}
-
-function unpack(obj) {
-  try { return obj.toJs({ dict_converter: Object.fromEntries }); }
-  finally { obj.destroy(); }
-}
-
-function remove(path) {
-  if (py.FS.analyzePath(path).exists) py.FS.unlink(path);
-}
-
-async function run(job) {
-  if (job.op === "open" && !/\.pdf$/i.test(job.file.name)) throw Error("Only PDF files are supported.");
-  if (!engine) await start();
-  const { op, id, page, pages, nup } = job;
-  if (op === "open") {
-    const file = job.file;
-    const used = Array.from(docs.values()).reduce((n, d) => n + d.size, 0);
-    if (!file.size || used + file.size > limit || docs.size >= 20) {
-      throw Error("Choose up to 20 nonempty files, 100 MiB combined.");
+function layout(first, nup) {
+  const landscape = first.width > first.height;
+  const wide = nup === 2 ? !landscape : landscape;
+  const [width, height] = wide ? [842, 595] : [595, 842];
+  const cols = wide || nup === 4 ? 2 : 1;
+  const rows = nup / cols;
+  const margin = 16, gap = nup === 2 ? 12 : 10;
+  const w = (width - 2 * margin - gap * (cols - 1)) / cols;
+  const h = (height - 2 * margin - gap * (rows - 1)) / rows;
+  return {
+    size: [width, height],
+    slot(i, box) {
+      const scale = Math.min(w / box.width, h / box.height);
+      const dx = (i % cols) * (w + gap), dy = Math.floor(i / cols) * (h + gap);
+      return {
+        x: margin + dx + (w - box.width * scale) / 2,
+        y: height - margin - dy - (h + box.height * scale) / 2,
+        width: box.width * scale, height: box.height * scale
+      };
     }
-    const key = String(++serial);
-    const target = "/tmp/" + key + ".pdf";
-    try {
-      py.FS.writeFile(target, new Uint8Array(await file.arrayBuffer()), {canOwn: true});
-      const info = unpack(engine.open_file(target));
-      docs.set(key, { path: target, size: info.size });
-      return { ...info, doc_id: key };
-    } finally {
-      if (!docs.has(key)) remove(target);
-    }
-  }
-  const doc = docs.get(id);
-  if (!doc) throw Error("Document closed");
-  if (op === "close") {
-    remove(doc.path);
-    docs.delete(id);
-    return {};
-  }
-  if (op === "thumb") return new Blob([unpack(engine.thumbnail(doc.path, page))], {type:"image/jpeg"});
-  if (op === "preview") {
-    const {image, ...info} = unpack(engine.preview(doc.path, page));
-    return {...info, image: new Blob([image], {type:"image/png"})};
-  }
-  if (op !== "export") throw Error("Invalid operation");
-  // No rewrite for full-document export: preserve page boxes, fonts and vector content.
-  if (nup === 1 && ["all", "*"].includes(pages.trim().toLowerCase())) {
-    return {blob: new Blob([py.FS.readFile(doc.path)], {type:"application/pdf"})};
-  }
-  const dest = "/tmp/result.pdf";
-  try {
-    const progress = (current, total) => self.postMessage({ progress: [current, total] });
-    engine.export_file(doc.path, dest, pages, nup, progress);
-    return { blob: new Blob([py.FS.readFile(dest)], {type:"application/pdf"}) };
-  } finally { remove(dest); }
+  };
 }
 
-// The main thread sends one operation at a time, including during async imports.
+// Form XObjects do not inherit page rotation or crop offsets. Map the visible
+// box to a bottom-left origin, then position it inside the sheet's slot.
+function geometry({view, rotation}) {
+  const [left, bottom, right, top] = view;
+  const matrix = {
+    0: [1, 0, 0, 1, -left, -bottom],
+    90: [0, -1, 1, 0, -bottom, right],
+    180: [-1, 0, 0, -1, right, top],
+    270: [0, 1, -1, 0, top, -left]
+  }[rotation];
+  const w = right - left, h = top - bottom;
+  return {bounds: {left, bottom, right, top}, matrix,
+    width: rotation % 180 ? h : w, height: rotation % 180 ? w : h};
+}
+
+function printableAnnotations(page) {
+  const annots = page.node.Annots();
+  for (let i = 0; i < (annots?.size() ?? 0); i++) {
+    const annot = annots.lookup(i);
+    const flags = annot.lookupMaybe(PDFName.of("F"), PDFNumber)?.asNumber() ?? 0;
+    if ((flags & 4) && !(flags & 3)) return true;
+  }
+  return false;
+}
+
+async function printImage(number) {
+  // Embedded pages omit annotations. Ask PDF.js to paint just these pages
+  // with print appearances (including filled form fields).
+  const response = new Promise(resolve => self.addEventListener("message", resolve, {once: true}));
+  self.postMessage({raster: number});
+  return (await response).data.image;
+}
+
+async function impose(output, source, indices, boxes, nup, report, maxBytes) {
+  const sheet = layout(boxes[indices[0]], nup);
+  const vector = [], forms = new Map(), raster = new Set();
+  for (const index of indices) {
+    const page = source.getPage(index);
+    if (printableAnnotations(page)) raster.add(index);
+    else if (page.node.Contents()) vector.push({index, page, ...geometry(boxes[index])});
+  }
+  // One copy context shares fonts and images across all embedded pages.
+  if (vector.length) {
+    const embedded = await output.embedPages(vector.map(v => v.page),
+      vector.map(v => v.bounds), vector.map(v => v.matrix));
+    vector.forEach((v, i) => forms.set(v.index, {...v, form: embedded[i]}));
+  }
+  let target, imageBytes = 0;
+  for (const [i, index] of indices.entries()) {
+    report(i + 1);
+    if (i % nup === 0) target = output.addPage(sheet.size);
+    const slot = sheet.slot(i % nup, boxes[index]);
+    const item = forms.get(index);
+    if (item) {
+      target.drawPage(item.form, {x: slot.x, y: slot.y,
+        xScale: slot.width / item.width, yScale: slot.height / item.height});
+    } else if (raster.has(index)) {
+      const image = await printImage(index + 1);
+      imageBytes += image.size;
+      if (imageBytes > maxBytes) throw Error("Output too large. Select fewer pages.");
+      target.drawImage(await output.embedPng(await image.arrayBuffer()), slot);
+    }
+    // Empty pages intentionally consume a slot.
+  }
+}
+
+async function exportPdf({file, selected, boxes, nup, maxPdfBytes}) {
+  const source = await PDFDocument.load(await file.arrayBuffer(), {updateMetadata: false});
+  if (source.getPageCount() !== boxes.length) throw Error("Page count mismatch");
+  const output = await PDFDocument.create();
+  const indices = selected.map(number => number - 1);
+  const report = i => self.postMessage({progress: [i, selected.length]});
+  if (nup === 1) {
+    const pages = await output.copyPages(source, indices);
+    pages.forEach((page, i) => {
+      output.addPage(page);
+      report(i + 1);
+    });
+  } else {
+    await impose(output, source, indices, boxes, nup, report, maxPdfBytes);
+  }
+  const bytes = await output.save({useObjectStreams: false, updateFieldAppearances: false});
+  if (bytes.length > maxPdfBytes) throw Error("Output too large. Select fewer pages.");
+  return new Blob([bytes], {type: "application/pdf"});
+}
+
 self.onmessage = async ({data}) => {
-  try { self.postMessage({result: await run(data)}); }
-  catch (error) {
-    const reason = error.message.split("\n").filter(Boolean).pop();
-    self.postMessage({error: reason || "Unable to process this file locally."});
+  if (data.image) return;
+  try {
+    self.postMessage({blob: await exportPdf(data)});
+  } catch (error) {
+    const message = error.message === "Output too large. Select fewer pages."
+      ? error.message : "Unable to export this PDF.";
+    self.postMessage({error: message});
   }
 };

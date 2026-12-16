@@ -296,9 +296,7 @@ document.addEventListener("DOMContentLoaded", () => {
           fileError(file, "Only PDF files are supported.");
           continue;
         }
-        if (engine.worker) bind(localStatus, "Opening " + file.name + " locally…", "正在本机打开 " + file.name + "…");
-        else bind(localStatus, "Loading the local document engine (about 31 MB on first use)…",
-          "正在加载本地 PDF 处理组件（首次使用需下载约 31 MB）…");
+        bind(localStatus, "Opening " + file.name + " locally…", "正在本机打开 " + file.name + "…");
         try {
           const doc = await engine.submit({op: "open", file});
           doc.filename = file.name;
