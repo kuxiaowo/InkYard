@@ -311,43 +311,6 @@ body {
   margin: 0 auto;
 }
 
-.network-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-  padding: 6px 16px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  font-size: 13px;
-  color: var(--text-secondary);
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.network-badge:hover {
-  border-color: var(--accent-blue);
-  background: var(--bg-card-solid);
-  transform: translateY(-1px);
-}
-
-.network-badge strong {
-  color: var(--accent-blue);
-  font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-weight: 600;
-}
-
-.badge-action {
-  font-size: 11px;
-  background: rgba(0, 113, 227, 0.1);
-  color: var(--accent-blue);
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  font-weight: 600;
-}
-
 /* 3-Column Layout Grid (Sidebar Gallery, Main Center, Settings Right) */
 .portal-grid {
   display: grid;
@@ -1173,8 +1136,11 @@ input:checked + .slider-round:before {
   gap: 8px;
 }
 
+#copyUrlBtn { white-space: nowrap; }
+
 .apple-input-mono {
   flex: 1;
+  min-width: 0;
   padding: 7px 10px;
   font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
@@ -1212,6 +1178,13 @@ input:checked + .slider-round:before {
 
 .modal-actions-row button {
   flex: 1;
+}
+
+@media screen {
+  #connectModal .connect-modal-box {
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+  }
 }
 
 /* Print Poster Layout (@media print) */
@@ -1979,8 +1952,6 @@ input:checked + .slider-round:before {
   .apple-card { padding: 16px; }
   .hero-title { font-size: 30px; }
   .hero-subtitle { font-size: 15px; }
-  .network-badge { max-width: 100%; flex-wrap: wrap; justify-content: center; }
-  .network-badge strong { overflow-wrap: anywhere; }
   .card-header, .queue-header-row { flex-wrap: wrap; gap: 6px; }
   .col-sidebar { order: 1; }
   .col-right { order: 2; }
