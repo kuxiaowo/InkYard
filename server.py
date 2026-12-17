@@ -20,6 +20,7 @@ from flask import Flask, abort, jsonify, render_template, request
 from pypdf import PdfReader
 
 from core import telemetry
+from core.printer_status import read_device_status
 from core.printer_dispatcher import PrintRejected, check_printer_connectivity, dispatch_print_job
 from setup_runtime import LOCK, RUNTIME, prepare
 
@@ -225,7 +226,9 @@ def status_endpoint():
     status = printer_status()
     port = {"lpd": "515", "ipp": "631", "socket": "9100"}.get(app.config["PROTOCOL"])
     online = status["ports"].get(port, False) if port and status["ip"] else status["online"]
-    return jsonify(ip=status["ip"], online=online, enabled=bool(status["ip"]))
+    # IPP diagnostics are optional. Never wait for them when dispatching a PDF.
+    device = read_device_status(status["ip"]) if status.get("ports", {}).get("631") else None
+    return jsonify(ip=status["ip"], online=online, enabled=bool(status["ip"]), device=device)
 
 
 @app.get("/api/stats")

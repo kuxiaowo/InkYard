@@ -30,6 +30,9 @@ class BrowserSmoke(unittest.TestCase):
             app.config, TESTING=True, DATABASE=Path(folder) / "jobs.sqlite3",
             TOKENS=(), PRINTER_IP="192.0.2.1", PROTOCOL="ipp",
         ), patch("server.printer_status", return_value={"ip": "192.0.2.1", "ports": {"631": True}}), \
+                patch("server.read_device_status", return_value=dict(
+                    model="Test printer", state="idle", accepting=True, toner=78, queued=0,
+                    paper={"A4": 3, "A3": 1}, alerts=["media-low"])), \
                 patch("server.dispatch_print_job") as printer, sync_playwright() as pw:
             printer.side_effect = [{"success": True}, {"success": False}]
             mount = "/print.example.edu"
@@ -51,11 +54,29 @@ class BrowserSmoke(unittest.TestCase):
                 page.goto(url + "/?example=1#section")
             language = page.locator("#language")
             expect(page.locator("html")).to_have_attribute("lang", "zh-CN")
-            expect(page.locator("#printerStatusText")).to_have_text("服务器已就绪")
+            expect(page.locator("#printerStatusText")).to_have_text("状态")
+            expect(page.locator("#openStatsBtn")).to_have_text("历史")
+            page.click("#printerStatusPill")
+            expect(page.locator("#deviceState")).to_have_text("空闲")
+            expect(page.locator("#deviceToner")).to_have_text("78%")
+            expect(page.locator("#deviceQueue")).to_have_text("0")
+            expect(page.locator("#deviceAlerts")).to_contain_text("余量不足")
+            page.keyboard.press("Escape")
+            expect(page.locator("#statusDialog")).to_be_hidden()
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#accessCode")).to_have_count(0)
             language.select_option("en")
-            expect(page.locator("#printerStatusText")).to_have_text("Server ready")
+            expect(page.locator("#printerStatusText")).to_have_text("Status")
+            expect(page.locator("#openStatsBtn")).to_have_text("History")
+            page.click("#printerStatusPill")
+            expect(page.locator("#statusDialog .paper-level, #statusDialog .device-note")).to_have_count(0)
+            page.click("#closeStatus")
+            for size in ("A4", "A3"):
+                page.select_option("#paperSize", size)
+                expect(page.locator("#paperSize")).to_have_value(size)
+                expect(page.locator("#paperSize option[data-level], #selectedPaperLevel")).to_have_count(0)
+            page.select_option("#paperSize", "auto")
+            expect(page.locator("#selectedPaperLevel")).to_be_hidden()
             expect(page.locator("#directRoute")).to_be_disabled()
             expect(page.locator("#directRoute")).to_be_hidden()
             expect(page.locator("#routeLabel")).to_be_hidden()
@@ -100,7 +121,7 @@ class BrowserSmoke(unittest.TestCase):
             expect(language).to_have_value("zh-CN")
             language.select_option("en")
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")
-            expect(page.locator("#printerStatusText")).to_have_text("Server ready")
+            expect(page.locator("#deviceState")).to_have_text("Idle")
             language.select_option("zh-CN")
             with pymupdf.open() as pdf:
                 for i in range(5):
@@ -289,6 +310,7 @@ class BrowserSmoke(unittest.TestCase):
             PRINTER_IP="192.0.2.1", PROTOCOL="ipp",
         ), patch.dict(os.environ, INKYARD_PORTAL_URL="https://print.example.edu"), \
                 patch("server.printer_status", return_value={"ip": "192.0.2.1", "ports": {"631": True}}), \
+                patch("server.read_device_status", return_value=None), \
                 patch("server.dispatch_print_job", return_value={"success": True}) as printer, \
                 sync_playwright() as pw:
             server = make_server("127.0.0.1", 0, app, threaded=True)
@@ -388,7 +410,10 @@ class BrowserSmoke(unittest.TestCase):
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("request", lambda r: urls.append(r.url))
             page.goto(origin + "/site/?example=1#section")
-            expect(page.locator("#printerStatusText")).to_have_text("服务器不可用")
+            page.click("#printerStatusPill")
+            expect(page.locator("#deviceState")).to_have_text("服务器不可用")
+            expect(page.locator("#levelA4")).to_have_count(0)
+            page.click("#closeStatus")
             page.click("#openConnectBtn")
             expect(page.locator("#connectModalUrl")).to_have_text(origin + "/site/")
             page.click("#closeConnectModalBtn")

@@ -196,6 +196,8 @@ body {
 
 /* Status Pill */
 .status-pill {
+  cursor: pointer;
+  font-family: inherit;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -217,10 +219,15 @@ body {
   animation: pulse-dot 2.5s infinite;
 }
 
-.status-dot.offline {
-  background: #ff3b30;
+.status-pill:hover { color: var(--accent-blue); background: var(--pill-bg); }
+.status-pill:focus-visible, .nav-btn:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.status-dot.warning, .status-dot.offline {
+  background: var(--accent-orange);
   box-shadow: none;
   animation: none;
+}
+.status-dot.offline {
+  background: #ff3b30;
 }
 
 @keyframes pulse-dot {
@@ -711,6 +718,62 @@ body {
 .apple-input:focus {
   border-color: var(--accent-blue);
   box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.15);
+}
+
+/* Match the three segments on the printer's paper drawers. */
+.paper-picker { position: relative; }
+.paper-level {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+}
+#selectedPaperLevel {
+  position: absolute;
+  inset-inline-end: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.paper-level::after, #paperSize option[data-level]::after {
+  content: "";
+  width: 44px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+  background: linear-gradient(to right, var(--bar, var(--accent-green)) var(--fill, 0%), var(--input-border) 0);
+  mask: repeating-linear-gradient(to right, #000 0 12px, transparent 12px 16px);
+}
+[data-level="3"] { --fill: 100%; }
+[data-level="2"] { --fill: 64%; }
+[data-level="1"] { --fill: 28%; --bar: var(--accent-orange); }
+[data-level="0"] { --input-border: #ff3b3055; }
+.paper-level[data-level="unknown"]::after, #paperSize option[data-level="unknown"]::after {
+  content: "?";
+  color: var(--text-primary);
+  height: 14px;
+  font: 600 11px/14px var(--font-family);
+  text-align: center;
+}
+@supports not (appearance: base-select) {
+  #paperSize option[data-level]::after { content: none; }
+}
+@supports (appearance: base-select) {
+  #paperSize, #paperSize::picker(select) { appearance: base-select; }
+  #paperSize { align-items: center; justify-content: space-between; }
+  #paperSize::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    background: var(--bg-card-solid);
+    color: var(--text-primary);
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-md);
+  }
+  #paperSize option { display: flex; align-items: center; padding: 10px; border-radius: 7px; font-size: 14px; }
+  #paperSize option::checkmark { display: none; }
+  #paperSize option::after { margin-inline-start: auto; }
+  #paperSize option:checked { font-weight: 600; color: var(--accent-blue); }
+  #paperSize option:is(:hover, :focus-visible) { background: var(--seg-bg); }
 }
 
 /* Duplex Switch Card */
@@ -1392,6 +1455,40 @@ input:checked + .slider-round:before {
   animation: modal-pop 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+#statusDialog {
+  margin: auto;
+  width: min(416px, 100% - 28px);
+  padding: clamp(18px, 5vw, 26px);
+  color: var(--text-primary);
+  text-align: start;
+  font-size: 14px;
+}
+#statusDialog::backdrop { background: rgba(0, 0, 0, .4); backdrop-filter: blur(8px); }
+.device-header, #deviceSummary, .device-readings > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.device-header .modal-title { margin: 0; }
+#closeStatus { margin-inline-end: -8px; }
+#deviceModel, #deviceAccepting, .device-note { font-size: 13px; color: var(--text-secondary); }
+#deviceSummary { justify-content: flex-start; margin-top: 20px; }
+#deviceAccepting { margin-inline-start: auto; }
+#deviceAlerts {
+  margin-top: 12px;
+  border-inline-start: 3px solid var(--accent-orange);
+  background: rgba(255, 149, 0, .09);
+  padding: 8px 12px;
+  border-radius: 4px;
+}
+.device-readings { margin: 16px 0; font-variant-numeric: tabular-nums; }
+.device-readings > div { padding: 11px 0; border-bottom: 1px solid var(--border-subtle); }
+.device-readings dd { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .status-dot, #statusDialog { animation: none; }
+}
+
 @keyframes modal-pop {
   from { transform: scale(0.92); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
@@ -1857,6 +1954,27 @@ input:checked + .slider-round:before {
   color: var(--text-primary);
   font-weight: 600;
   box-shadow: var(--seg-active-shadow);
+}
+
+#nupControl svg {
+  width: 48px;
+  max-width: 100%;
+  height: 36px;
+  margin-bottom: 3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+#nupControl .active svg {
+  color: var(--accent-blue);
+  color: color-mix(in srgb, var(--accent-blue) 72%, var(--text-primary));
+}
+
+#nupControl .segment-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .seg-main {
