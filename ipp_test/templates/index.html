@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>添加测试打印机 · InkYard</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--blue:#2259e4;--ink:#142547;--text:#53647f;--gray:#e2e9f3;--green:#078560}
+body{margin:0;background:#f1f5fc;color:var(--ink);font:15px/1.7 "Segoe UI","Microsoft YaHei UI",sans-serif}
+main{width:min(970px,92%);margin:auto;padding:clamp(25px,7vh,84px) 0 35px}
+header,.brand,.connection,.address,.actions,footer,.status section,.primary{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:12px}
+header{margin:0 5px 23px}
+.brand{font:700 25px/1.2 "Segoe UI",sans-serif;letter-spacing:-1px;gap:10px}
+.brand small{letter-spacing:1px;font:500 14px "Microsoft YaHei UI",sans-serif;color:var(--text);padding-left:15px;border-left:1px solid #ced8e7;margin-left:5px}
+.connection{gap:9px;font-size:13px;color:var(--text)}
+#lamp{background:#95a4bc;width:8px;height:8px;border-radius:100%;box-shadow:0 0 0 4px #95a4bc18}
+.online #lamp{background:#0cb47d;box-shadow:0 0 0 4px #0cb47d17}
+article{overflow:hidden;border-radius:26px;background:white;box-shadow:0 15px 50px #203b7010,0 2px 4px #203b7008;border:1px solid #dee6f3}
+.top{display:grid;grid-template-columns:43% 57%}
+.art{background:radial-gradient(ellipse at 45% 35%,#f4faff,#dbe9ff 77%,#cfdef8);display:grid;place-items:center;position:relative;min-height:421px}
+.art svg{display:block;width:100%;max-width:415px;height:auto}
+.content{padding:47px 9% 42px}
+.kicker{color:var(--blue);font:600 13px/1.5 "Segoe UI",sans-serif;display:flex;align-items:center;gap:8px}
+h1{font-size:clamp(27px,3.4vw,38px);letter-spacing:-1px;line-height:1.3;margin:11px 0 14px}
+p{color:var(--text);margin:0}
+.address{gap:6px;margin:21px 0 17px;color:#344761;font:14px Consolas,monospace;flex-wrap:wrap}
+button,a{cursor:pointer;transition:background .2s,color .2s;color:var(--blue);font:inherit;text-decoration:none;border:0;background:none;padding:0}
+button:hover,a:hover{color:#123dae}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #79a5ff;outline-offset:4px}
+#copy{display:flex;align-items:center;gap:4px;font:13px "Microsoft YaHei UI",sans-serif;padding:4px 6px;border-radius:5px}
+#copy:hover{background:#eff4ff}
+.primary{width:100%;background:var(--blue);border-radius:12px;color:white;justify-content:center;gap:10px;font-size:17px;font-weight:600;padding:12px;box-shadow:0 5px 12px #2259e424}
+.primary:hover{background:#184ccf;color:white}
+.primary:disabled{cursor:default;background:#869abc;box-shadow:none}
+.primary.done{background:var(--green)}
+.directions{margin-top:15px;font-size:14px}
+.actions{margin:12px 0;gap:21px;flex-wrap:wrap;font-size:14px}
+.actions button{font-weight:600}
+.actions button:disabled{color:var(--text);cursor:default}
+#error{font-size:14px;background:#fff5eb;padding:10px 13px;color:#92430e;border-radius:9px;margin-top:14px;overflow-wrap:anywhere}
+.status{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--gray);padding:27px 0}
+.status section{padding:0 11%;gap:13px}
+.status section+section{border-left:1px solid var(--gray)}
+.ico{display:grid;place-items:center;width:42px;height:42px;flex-shrink:0;border-radius:50%;color:#7589a8;background:#f0f4fa}
+.ok .ico{color:var(--green);background:#e4f8f2}
+.status strong{display:block;font-size:15px}
+.status p{font-size:13px;line-height:1.5;margin-top:2px}
+.ok p{color:var(--green)}
+footer{margin:20px 5px;font-size:13px;color:var(--text);flex-wrap:wrap}
+details{font-size:14px;color:var(--text);margin:12px 5px}
+summary{cursor:pointer;width:max-content;color:#355894}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:10px;padding:12px 16px}
+details p{margin:8px 0}
+#paper{transition:transform .6s ease}
+.printed #paper{transform:translateY(11px)}
+.busy #paper{animation:feed 1s ease infinite alternate}
+@keyframes feed{to{transform:translateY(13px)}}
+@media(max-width:840px){.top{grid-template-columns:38% 62%}.content{padding:36px 6%}.status section{padding:0 6%}}
+@media(max-width:690px){
+main{padding-top:19px;max-width:490px}header{margin-bottom:15px}.brand{font-size:22px}.brand small{display:none}
+.top{display:block}.art{min-height:auto;height:188px;overflow:hidden}.art svg{width:220px;align-self:start;margin-top:-10px}
+.content{padding:22px 6% 21px}h1{margin:6px 0 9px}.address{margin:13px 0;font-size:13px}
+.status{display:block;padding:8px 6%}.status section{padding:11px 0}.status section+section{border-left:0;border-top:1px solid var(--gray)}
+.status section>div:last-child{flex:1}.ico{height:34px;width:34px}.status strong{font-size:14px}.actions{font-size:13px;gap:13px}.actions a+a{padding-left:13px}
+footer{margin:13px 4px}.primary{padding:10px}article{border-radius:19px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#2259e4"/><path fill="white" d="M9 8h18v8H9zm0 11h18v4H9zm0 7h11v3H9z"/></svg>InkYard<small>打印测试</small></div>
+<div class="connection" role="status"><i id="lamp"></i><span id="connection">正在连接本机</span></div>
+</header>
+<article>
+<div class="top">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 420 390" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="front" x2=".1" y2="1"><stop stop-color="#fff"/><stop offset=".7" stop-color="#f5f8ff"/><stop offset="1" stop-color="#d9e2f4"/></linearGradient>
+ <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#b4cbf2"/><stop offset=".6" stop-color="#86a7d8"/><stop offset="1" stop-color="#7595ca"/></linearGradient>
+ <linearGradient id="ink" x2=".2" y2="1"><stop stop-color="#407fff"/><stop offset="1" stop-color="#154edc"/></linearGradient>
+ <linearGradient id="page" x2="0" y2="1"><stop stop-color="#a8bddf"/><stop offset=".32" stop-color="#f5faff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+ <linearGradient id="base" x2="0" y2="1"><stop stop-color="#1c3766"/><stop offset="1" stop-color="#405d91"/></linearGradient>
+ <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="14"/></filter>
+</defs>
+<ellipse cx="211" cy="307" rx="148" ry="23" fill="#234f9d" opacity=".26" filter="url(#blur)"/>
+<path d="M83 256h254v33q0 14-15 14H98q-15 0-15-14Z" fill="url(#edge)"/>
+<rect x="89" y="103" width="242" height="96" rx="17" fill="url(#edge)"/>
+<rect x="102" y="112" width="216" height="50" rx="9" fill="#364d7b"/>
+<path d="M115 146V52q0-5 6-5h178q6 0 6 5v94" fill="#c6d5ee"/>
+<path d="M119 151V42q0-5 5-5h172q5 0 5 5v109" fill="url(#front)" stroke="#dae4f5"/>
+<path d="M143 62h65v7h-65z" fill="#376dee"/>
+<path d="M143 83h133m-133 11h105m-105 11h120" stroke="#cad8f1" stroke-width="5"/>
+<path d="M56 177l28-47q5-8 16-8h220q11 0 16 8l28 47Z" fill="#eff5ff" stroke="#fff" stroke-width="2"/>
+<rect x="97" y="127" width="226" height="7" rx="3.5" fill="#a6bbdf"/>
+<rect x="51" y="162" width="318" height="132" rx="24" fill="url(#edge)"/>
+<rect x="51" y="157" width="318" height="131" rx="23" fill="url(#front)" stroke="white" stroke-width="2"/>
+<rect x="68" y="174" width="284" height="38" rx="11" fill="url(#ink)"/>
+<text x="84" y="199" fill="white" font-family="Segoe UI,sans-serif" font-size="17" font-weight="700" letter-spacing="-.6">InkYard</text>
+<circle cx="303" cy="193" r="4" fill="#68f1c1"/>
+<circle cx="329" cy="193" r="11" fill="#1946bb"/>
+<path d="M329 186v6m-4-3a6 6 0 1 0 8 0" fill="none" stroke="#e0eeff" stroke-width="1.8" stroke-linecap="round"/>
+<rect x="88" y="229" width="244" height="54" rx="12" fill="#b2c4e3"/>
+<rect x="93" y="232" width="234" height="51" rx="10" fill="url(#base)"/>
+<rect x="105" y="244" width="210" height="14" rx="7" fill="#13294d"/>
+<path d="M101 272h218l19 40q4 9-9 9H91q-13 0-9-9Z" fill="#6787be"/>
+<path d="M101 269h218l19 39q4 8-9 8H91q-13 0-9-8Z" fill="#8eafe2"/>
+<g id="paper">
+<path d="M124 251h172l23 81q1 6-4 6H105q-6 0-4-6Z" fill="#8ca5ce"/>
+<path d="M124 250h172l23 79q1 5-4 5H105q-6 0-4-5Z" fill="url(#page)"/>
+<path d="M140 278h77m-79 11h60m-63 11h72" stroke="#aec6eb" stroke-width="4" stroke-linecap="round"/>
+<path fill="#295fea" d="M231 302l-1-11h11l1 11zm17 0-3-21h11l3 21zm17 0-6-32h11l6 32z"/>
+<path d="M133 313h148" stroke="#d1dff3" stroke-width="3"/>
+</g>
+</svg>
+</div>
+<div class="content">
+<div class="kicker"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h7.5v7.5H0zm8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zm8.5 0H16V16H8.5z"/></svg>Windows · 本机 IPP 测试</div>
+<h1>添加测试打印机</h1>
+<p id="intro">直接用 Windows 设置添加 <b>{{ name }}</b>，无需运行脚本。测试文件收到即丢弃，不会实际出纸。</p>
+<div class="address"><span id="url">{{ url }}</span><button id="copy"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M3 11H2V2h9v1"/></svg><span>复制</span></button></div>
+<a id="settings" class="primary" href="ms-settings:printers">复制地址并打开打印机设置 ↗</a>
+<p class="directions" id="guide">选择“添加设备” → “手动添加”，按 IP 地址或主机名添加，选择 IPP 设备并粘贴上方地址。</p>
+<div id="copyError" role="alert" hidden>浏览器未能自动复制。请手动复制上方地址。</div>
+</div>
+</div>
+<div class="status" aria-live="polite">
+<section id="queue"><div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM16 11.5h2"/></svg></div><div><strong>Windows 队列</strong><p>检查中</p></div></section>
+<section id="query"><div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></div><div><strong>IPP 连接</strong><p>等待系统查询</p></div></section>
+<section id="job"><div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5zM14 3v5h5m-11 6 3 3 5-6"/></svg></div><div><strong>测试页</strong><p>等待打印任务</p></div></section>
+</div>
+</article>
+<footer><span>仅本机可用 · 测试结束后可在系统设置中移除 InkYard Test</span><span id="last"></span></footer>
+<details>
+<summary>其他测试方式与停止服务</summary>
+<p>上方按钮只打开系统设置。下方备用按钮依赖本机程序，会请求 Windows 管理员授权，普通校园网页无法这样操作。</p>
+<pre>{{ command }}</pre>
+<div class="actions"><button id="add" disabled><span id="label">正在检查…</span></button><a href="/InkYard-Test.cmd" download>下载备用脚本 ↓</a></div>
+<div id="error" role="alert" hidden></div>
+<p>添加成功后，打开 Word，按 Ctrl + P，选择 InkYard Test，打印一页无敏感内容的文档。也可以在 Windows 打印机属性中选择“打印测试页”。</p>
+<p>下方状态按本次服务启动统计。系统查询仅说明 IPP 可达，收到测试页才能验证传输。Windows 打印队列可能临时缓存文件。</p>
+<p>测试完成后，建议先在系统设置中移除 InkYard Test，再停止服务。停止服务不会删除队列。</p>
+<button id="stop">停止本机测试服务</button>
+</details>
+</main>
+<script nonce="{{ token }}">
+const $ = id => document.getElementById(id);
+const initial = $('intro').innerHTML;
+let pending=false, busy=false, active=false, exists=false, reading=false, stopped=false;
+function showError(msg){$('error').hidden=!msg;$('error').textContent=msg}
+function updateButton(){
+  const doing=pending||busy;
+  $('add').disabled=!active||doing||exists;
+  $('add').classList.toggle('done',exists);
+  $('label').textContent=!active?'暂时无法添加':exists?'✓  已添加到 Windows':doing?'等待 Windows 确认或添加…':'用 PowerShell 添加（需管理员确认）';
+  document.body.classList.toggle('busy',doing);
+}
+function statusRow(id,ok,msg){
+  $(id).classList.toggle('ok',!!ok);
+  const out=$(id).querySelector('p');
+  if(out.textContent!==msg) out.textContent=msg;
+}
+async function refresh(){
+  if(reading||stopped)return;
+  reading=true;
+  try{
+    const r=await fetch('/state',{signal:AbortSignal.timeout(4500)});
+    if(!r.ok)throw Error();
+    const s=await r.json();
+    if(stopped)return;
+    busy=s.busy;exists=s.installed===true;active=s.installed!==null;
+    $('connection').textContent='本机服务在线';
+    document.body.classList.add('online');
+    document.body.classList.toggle('printed',!!s.received);
+    if(exists)showError('');
+    $('settings').textContent=exists?'打开打印机设置 ↗':'复制地址并打开打印机设置 ↗';
+    $('guide').hidden=exists;
+    $('intro').innerHTML=exists?'在 Word 中按 <b>Ctrl + P</b>，选择 <b>InkYard Test</b> 打印一页。收到后这里会显示格式和大小，不会实际出纸。':initial;
+    statusRow('queue',exists,!active?'无法读取本机队列':exists?'已找到 InkYard Test':busy?'添加中':'尚未添加');
+    statusRow('query',s.queries,s.queries?'已收到 '+s.queries+' 次能力查询':'等待系统查询');
+    statusRow('job',s.received,s.received?s.format+' · '+(s.size/1024).toFixed(1)+' KB':'等待打印任务');
+    $('last').textContent=s.received?'已收 '+s.received+' 份 · 最近 '+s.at:s.last;
+  }catch{
+    if(stopped)return;
+    active=false;document.body.classList.remove('online');
+    $('connection').textContent='服务离线，正在重连';
+    for(const id of ['queue','query','job'])statusRow(id,false,'等待重连');
+  }finally{reading=false;updateButton()}
+}
+const localAction=action=>fetch('/local/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-InkYard-Token':'{{ token }}'},body:'{}'});
+$('stop').onclick=async()=>{
+  if(!confirm('停止后将无法再接收测试页。确定停止本机服务？'))return;
+  try{
+    const r=await localAction('stop');
+    if(!r.ok)throw Error();
+    stopped=true;active=false;updateButton();
+    document.body.classList.remove('online');
+    $('connection').textContent='本机服务已停止';
+    $('stop').hidden=true;
+    $('intro').textContent='重新运行 ipp_test 中的启动脚本后，刷新本页即可继续。';
+  }catch{showError('未能停止，请检查是否正在添加打印机，或刷新后再试。')}
+};
+$('add').onclick=async()=>{
+  if(!active||exists||busy||pending)return;
+  pending=true;updateButton();showError('');
+  try{
+    const r=await localAction('add');
+    if(r.status===403&&!r.headers.get('content-type')?.includes('application/json')){
+      showError('本机测试服务已更新，请刷新页面后再试。');return;
+    }
+    const data=await r.json();
+    if(!r.ok)showError(data.error||'添加失败，请打开系统设置检查。');
+  }catch{showError('本机服务未响应，请检查 Windows 打印机列表。')}
+  finally{pending=false;await refresh();updateButton()}
+};
+async function copyAddress(){
+  $('copyError').hidden=true;
+  try{await navigator.clipboard.writeText($('url').textContent);$('copy').querySelector('span').textContent='已复制'}
+  catch{$('copyError').hidden=false;const range=document.createRange();range.selectNodeContents($('url'));getSelection().removeAllRanges();getSelection().addRange(range);$('copy').querySelector('span').textContent='按 Ctrl+C'}
+  setTimeout(()=>$('copy').querySelector('span').textContent='复制',2200);
+}
+$('copy').onclick=copyAddress;
+$('settings').onclick=()=>{if(!exists)copyAddress()};
+refresh();setInterval(refresh,1800);
+</script>
+</body>
+</html>
