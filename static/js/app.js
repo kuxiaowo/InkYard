@@ -27,7 +27,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const themeDarkBtn = document.getElementById("themeDarkBtn");
   const themeAutoBtn = document.getElementById("themeAutoBtn");
   const printerStatusDot = document.getElementById("printerStatusDot");
-  const printerStatusText = document.getElementById("printerStatusText");
+  const statusPill = document.getElementById("printerStatusPill");
+  const statusDialog = document.getElementById("statusDialog");
   const openConnectBtn = document.getElementById("openConnectBtn");
   const openStatsBtn = document.getElementById("openStatsBtn");
 
@@ -145,13 +146,103 @@ document.addEventListener("DOMContentLoaded", () => {
   const resetHint = I18n.resetText(ippResult);
   let direct = false, checking = false, routeVersion = 0;
 
-  function connection(label, state = "pending") {
-    bind(printerStatusText, label, zh(label));
-    printerStatusDot.className = "status-dot " + state;
+  const levels = [
+    ["Empty", "已空"], ["Low", "较少"], ["Medium", "适中"], ["High", "充足"]
+  ];
+  const unknown = ["Unknown", "未知"];
+  const deviceStates = {
+    idle: ["Idle", "空闲"], printing: ["Printing", "打印中"], stopped: ["Stopped", "已停止"]
+  };
+  const alerts = new Map([
+    ["media-empty", ["At least one tray is empty.", "至少一个纸盒已空。"]],
+    ["media-low", ["A tray is low on paper.", "有纸盒余量不足。"]],
+    ["media-needed", ["Load the requested paper.", "请添加任务所需纸张。"]],
+    ["media-jam", ["Paper jam.", "打印机卡纸。"]],
+    ["toner-low", ["Toner is low.", "碳粉不足。"]],
+    ["toner-empty", ["Out of toner.", "碳粉已用完。"]],
+    ["door-open", ["A door is open.", "机门未关。"]],
+    ["cover-open", ["A cover is open.", "机盖未关。"]],
+    ["paused", ["Printing paused.", "打印已暂停。"]]
+  ]);
+  const paperOptions = Array.from(paperSize.options).filter(option => option.value !== "auto");
+  const customSelect = CSS.supports("appearance", "base-select");
+  const selectedLevel = document.getElementById("selectedPaperLevel");
+  let lastCheck = 0, pollingVersion = null;
+
+  function showSelectedLevel() {
+    const option = paperSize.selectedOptions[0];
+    selectedLevel.hidden = !customSelect || direct || option.value === "auto";
+    if (selectedLevel.hidden) return;
+    selectedLevel.dataset.level = option.dataset.level;
+    bind(selectedLevel, ...(levels[option.dataset.level] || unknown), "title");
+    bind(selectedLevel, ...(levels[option.dataset.level] || unknown), "ariaLabel");
   }
 
+  function showPaper(paper = {}) {
+    for (const option of paperOptions) {
+      const size = option.value;
+      const bars = paper[size];
+      const level = Number.isInteger(bars) && levels[bars] ? String(bars) : "unknown";
+      const reading = document.getElementById("level" + size);
+      reading.dataset.level = level;
+      if (direct) delete option.dataset.level;
+      else option.dataset.level = level;
+      option.dataset.label ||= option.textContent;
+      const label = levels[level] || unknown;
+      bind(reading, ...label);
+      bind(option, ...label.map(value => option.dataset.label + " · " + value), "ariaLabel");
+      // Legacy native pickers only render plain text inside options.
+      if (!customSelect) {
+        const meter = level === "unknown" ? "? ▫▫▫" : "▪".repeat(bars) + "▫".repeat(3 - bars);
+        option.textContent = option.dataset.label + (direct ? "" : "   " + meter);
+      }
+    }
+    showSelectedLevel();
+  }
+
+  function connection(label, state = "pending", data = {}) {
+    const device = data.device;
+    const warnings = device?.alerts || [];
+    if (data.online && (warnings.length || device?.accepting === false || device?.state === "stopped")) {
+      state = "warning";
+    }
+    printerStatusDot.className = "status-dot " + state;
+    statusDialog.querySelector(".status-dot").className = printerStatusDot.className;
+    const description = (data.online && deviceStates[device?.state]) || [label, zh(label)];
+    bind(document.getElementById("deviceState"), ...description);
+    bind(statusPill, ...description, "title");
+    document.getElementById("deviceModel").textContent = device?.model || "";
+    const accepting = document.getElementById("deviceAccepting");
+    accepting.hidden = typeof device?.accepting !== "boolean";
+    bind(accepting, ...(device?.accepting ? ["Accepting jobs", "可接收任务"] : ["Not accepting jobs", "暂停接单"]));
+    const notice = document.getElementById("deviceAlerts");
+    const messages = [...new Set(warnings.map(key => alerts.get(key)))];
+    notice.hidden = !messages.length;
+    const sentences = messages.map(value => value || ["Check the printer panel.", "请查看打印机面板。"]);
+    bind(notice, sentences.map(pair => pair[0]).join(" "), sentences.map(pair => pair[1]).join(""));
+    document.getElementById("deviceQueue").textContent = device?.queued ?? "—";
+    document.getElementById("deviceToner").textContent = device?.toner == null ? "—" : device.toner + "%";
+    if (selectedLevel) showPaper(device?.paper);
+  }
+
+  statusPill.addEventListener("click", () => {
+    statusDialog.showModal();
+    if (!direct && Date.now() - lastCheck >= 15000) refreshStatus();
+  });
+  document.getElementById("closeStatus").addEventListener("click", () => statusDialog.close());
+  statusDialog.addEventListener("click", event => {
+    if (event.target !== statusDialog) return;
+    const rect = statusDialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) statusDialog.close();
+  });
+  setInterval(() => {
+    if (!direct && !document.hidden && (statusDialog.open || (selectedLevel && paperSize.value !== "auto")) &&
+        Date.now() - lastCheck >= 15000) refreshStatus();
+  }, 15000);
+
   async function selectRoute(useDirect) {
-    const version = ++routeVersion;
+    ++routeVersion;
     direct = useDirect;
     for (const [button, active] of [[directRoute, direct], [serverRoute, !direct]]) {
       button.classList.toggle("active", active);
@@ -176,6 +267,13 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     connection("Checking server…");
+    await refreshStatus();
+  }
+
+  async function refreshStatus() {
+    const version = routeVersion;
+    if (pollingVersion === version) return;
+    pollingVersion = version;
     const info = document.getElementById("gatewayInfo");
     info.hidden = true;
     try {
@@ -185,7 +283,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (version !== routeVersion) return;
       canPrint = Boolean(data.enabled);
       connection(!canPrint ? "Server not configured" : data.online ? "Server ready" : "Printer unreachable",
-        canPrint && data.online ? "" : "offline");
+        canPrint && data.online ? "" : "offline", data);
       retryGateway.hidden = canPrint && data.online;
       if (!canPrint) {
         bind(info, "Configure the printer on the server.", "请在服务器上配置打印机。");
@@ -193,10 +291,16 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     } catch {
       if (version !== routeVersion) return;
+      canPrint = false;
       connection("Server unavailable", "offline");
       retryGateway.hidden = false;
       bind(info, "Check your network and retry.", "请检查网络后重试。");
       info.hidden = false;
+    } finally {
+      if (pollingVersion === version) {
+        pollingVersion = null;
+        lastCheck = Date.now();
+      }
     }
     refreshActions();
   }
@@ -236,7 +340,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   serverRoute.addEventListener("click", () => selectRoute(false));
   retryGateway.addEventListener("click", () => selectRoute(false));
-  paperSize.addEventListener("change", refreshActions);
+  paperSize.addEventListener("change", () => {
+    if (selectedLevel) showSelectedLevel();
+    refreshActions();
+  });
+  paperSize.addEventListener("focus", () => {
+    if (selectedLevel && !direct && Date.now() - lastCheck >= 15000) refreshStatus();
+  });
   selectRoute(false);
 
   // 3. Batch File Upload & Document Queue Management
@@ -753,10 +863,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // 4. N-Up Pages Per Sheet Control
   if (nupControl) {
-    nupControl.querySelectorAll(".segment-btn").forEach((btn) => {
+    const layoutButtons = nupControl.querySelectorAll(".segment-btn");
+    layoutButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
-        nupControl.querySelectorAll(".segment-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
+        layoutButtons.forEach((button) => {
+          button.classList.toggle("active", button === btn);
+          button.setAttribute("aria-pressed", String(button === btn));
+        });
         currentNup = parseInt(btn.dataset.nup) || 1;
         updateAdvancedSummary();
         updatePaperEstimate();

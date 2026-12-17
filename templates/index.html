@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
   <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
-  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261216-pdf7">
+  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261217-status1-nup">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -26,6 +26,7 @@
   <script src="./static/js/qrcode.min.js"></script>
 </head>
 <body>
+  {% set show_paper_levels = false %}
   {% macro brand_icon() -%}
       <svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2">
         <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
@@ -52,12 +53,12 @@
         <button type="button" class="theme-segment-btn active" data-theme="auto" id="themeAutoBtn" title="跟随系统" data-en-title="Follow System">⚙️</button>
       </div>
 
-      <div class="status-pill" id="printerStatusPill" title="打印连接状态" data-en-title="Print connection">
+      <button type="button" class="status-pill" id="printerStatusPill" aria-haspopup="dialog" aria-controls="statusDialog">
         <span class="status-dot pending" id="printerStatusDot"></span>
-        <span id="printerStatusText">正在检查服务器…</span>
-      </div>
+        <span id="printerStatusText" data-en="Status">状态</span>
+      </button>
       <button class="nav-btn" id="openConnectBtn" title="扫码或复制链接，在其他设备上打开" data-en-title="Scan QR Code or connect from iPad, Mac, Windows" data-en="📱 Connect / QR">📱 扫码连接</button>
-      <button class="nav-btn" id="openStatsBtn" hidden data-en="Server stats">打印统计</button>
+      <button class="nav-btn" id="openStatsBtn" hidden data-en="History">历史</button>
     </div>
   </header>
 
@@ -220,11 +221,14 @@
 
           <div class="form-group">
             <label class="form-label" for="paperSize" data-en="Paper size">纸张尺寸</label>
-            <select class="apple-input" id="paperSize">
-              <option value="auto" data-en="Auto (original size, A4 for N-up)">自动（原尺寸，拼版用 A4）</option>
-              <option value="A4">A4 · 210 × 297 mm</option>
-              <option value="A3">A3 · 297 × 420 mm</option>
-            </select>
+            <div class="paper-picker">
+              <select class="apple-input" id="paperSize"{% if show_paper_levels %} aria-describedby="selectedPaperLevel"{% endif %}>
+                <option value="auto" data-en="Auto (original size, A4 for N-up)">自动（原尺寸，拼版用 A4）</option>
+                <option value="A4">A4 · 210 × 297 mm</option>
+                <option value="A3">A3 · 297 × 420 mm</option>
+              </select>
+              {% if show_paper_levels %}<span id="selectedPaperLevel" class="paper-level" hidden></span>{% endif %}
+            </div>
           </div>
 
           <!-- Duplex Card (Defaulted ON) -->
@@ -326,18 +330,34 @@
 
             <!-- 4. N-Up Multiple Pages per Sheet -->
             <div class="setting-item">
-              <label class="form-label" data-en="Pages per Sheet">每面页数</label>
-              <div class="segmented-control" id="nupControl">
-                <button type="button" class="segment-btn active" data-nup="1">
-                  <span class="seg-main" data-en="1-Up">1 页</span>
+              <span class="form-label" id="nupLabel" data-en="Pages per Sheet">每面页数</span>
+              <div class="segmented-control" id="nupControl" role="group" aria-labelledby="nupLabel">
+                <button type="button" class="segment-btn active" data-nup="1" aria-pressed="true"
+                        title="每面 1 页" data-en-title="1 page per side">
+                  <svg viewBox="0 0 48 36" aria-hidden="true">
+                    <rect x="12.5" y="1.5" width="23" height="33" rx="2.5"/>
+                    <path d="M18 9h8 M18 15h12 M18 20h12 M18 25h8"/>
+                  </svg>
                   <span class="seg-sub" data-en="Standard">标准</span>
                 </button>
-                <button type="button" class="segment-btn" data-nup="2">
-                  <span class="seg-main" data-en="2-Up">2 页</span>
+                <button type="button" class="segment-btn" data-nup="2" aria-pressed="false"
+                        title="每面 2 页" data-en-title="2 pages per side">
+                  <svg viewBox="0 0 48 36" aria-hidden="true">
+                    <rect x="4" y="4" width="40" height="28" rx="2.5"/>
+                    <path d="M24 4v28"/>
+                    <path d="M9 11h6 M9 16h10 M9 20h10 M9 24h6
+                             M29 11h6 M29 16h10 M29 20h10 M29 24h6"/>
+                  </svg>
                   <span class="seg-sub" data-en="Halves Paper">二合一</span>
                 </button>
-                <button type="button" class="segment-btn" data-nup="4">
-                  <span class="seg-main" data-en="4-Up">4 页</span>
+                <button type="button" class="segment-btn" data-nup="4" aria-pressed="false"
+                        title="每面 4 页" data-en-title="4 pages per side">
+                  <svg viewBox="0 0 48 36" aria-hidden="true">
+                    <rect x="12" y="1.5" width="24" height="33" rx="2.5"/>
+                    <path d="M24 1.5v33 M12 18h24"/>
+                    <path d="M15.5 7h5 M15.5 11h3 M27.5 7h5 M27.5 11h3
+                             M15.5 24h5 M15.5 28h3 M27.5 24h5 M27.5 28h3"/>
+                  </svg>
                   <span class="seg-sub" data-en="Quarter Paper">四合一</span>
                 </button>
               </div>
@@ -459,10 +479,40 @@
     </div>
   </div>
 
-  <!-- Impact Statistics Modal -->
+  <dialog id="statusDialog" class="modal-box" aria-labelledby="statusTitle">
+    <div class="device-header">
+      <div>
+        <h2 class="modal-title" id="statusTitle" data-en="Printer status">打印机状态</h2>
+        <p id="deviceModel"></p>
+      </div>
+      <button type="button" class="nav-btn" id="closeStatus" data-en="Close">关闭</button>
+    </div>
+    <div id="deviceSummary" role="status">
+      <span class="status-dot pending"></span>
+      <strong id="deviceState"></strong>
+      <span id="deviceAccepting"></span>
+    </div>
+    <p id="deviceAlerts" hidden></p>
+    <dl class="device-readings">
+      <div><dt data-en="Queued jobs">排队任务</dt><dd id="deviceQueue"></dd></div>
+      <div><dt data-en="Black toner">黑色碳粉</dt><dd id="deviceToner"></dd></div>
+      {% if show_paper_levels %}
+      {% for size in ("A4", "A3") %}
+      <div><dt>{{ size }} <span data-en="paper">纸张</span></dt>
+        <dd class="paper-level" id="level{{ size }}"></dd>
+      </div>
+      {% endfor %}
+      {% endif %}
+    </dl>
+    {% if show_paper_levels %}
+    <p class="device-note" data-en="Paper bars are estimates. A question mark means the printer hasn’t reported a reliable level.">三格表示估算纸量。问号表示打印机未提供可靠余量。</p>
+    {% endif %}
+  </dialog>
+
+  <!-- Print history -->
   <div class="modal-backdrop" id="statsModal">
     <div class="modal-box">
-      <h2 class="modal-title" data-en="Server print history">服务器打印统计</h2>
+      <h2 class="modal-title" data-en="Print history">打印历史</h2>
       <p class="modal-body" data-en="Estimates for submitted jobs. Physical completion is not tracked.">按已提交的任务估算，不代表实际出纸数量。</p>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px;">
@@ -520,6 +570,6 @@
   {% if direct_ipp_enabled %}
   <script src="./static/js/ipp.js?v=20261216-pdf7"></script>
   {% endif %}
-  <script src="./static/js/app.js?v=20261216-pdf7"></script>
+  <script src="./static/js/app.js?v=20261217-status2-nup"></script>
 </body>
 </html>

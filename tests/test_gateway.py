@@ -66,7 +66,8 @@ class RelayTests(unittest.TestCase):
         self.send.assert_not_called()
 
     def test_print_without_code_keeps_notice_writes_protected(self):
-        with patch("server.printer_status", return_value={"ip":"192.0.2.1", "ports":{"631":True}}):
+        with patch("server.printer_status", return_value={"ip":"192.0.2.1", "ports":{"631":True}}), \
+                patch("server.read_device_status", return_value=None):
             self.assertTrue(self.client.get("/api/printer_status").json["enabled"])
         self.assertEqual(self.submit().status_code, 200)
         self.assertEqual(self.client.post("/api/ads", json={"title":"Example"}).status_code, 401)
