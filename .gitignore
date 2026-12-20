@@ -14,7 +14,6 @@ __pycache__/
 *.log
 *.zip
 .native_probe_ok
-/static/images/signature.png
 
 # OS metadata
 .DS_Store

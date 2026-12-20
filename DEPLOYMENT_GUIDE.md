@@ -21,7 +21,7 @@ The first preparation requires access to registry.npmjs.org. The installer verif
 
 Use an environment file readable only by the service account or set the variables in its service manager. The app reads process environment variables at startup. Keep notice credentials outside the project. Anyone who can reach the gateway can submit prints when the printer is configured. The display name is a user-supplied label.
 
-Optional site artwork belongs in `static/images/signature.png`. The server displays it after five clicks on the wordmark. Any visitor with site access can retrieve this file. Keep it out of Git and distribution packages and preserve it separately when redeploying.
+The group signature image is included in Git and Windows packages at `static/images/signature.png`. The server displays it after five clicks on the wordmark. Any visitor with site access can retrieve this file.
 
 ## Ubuntu
 
