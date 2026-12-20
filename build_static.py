@@ -21,13 +21,18 @@ def build(output, gateway="", ipp_uri="", *, direct_ipp_enabled=False):
             raise ValueError("Provide an IPP printer URI without credentials.")
     prepare()
     template = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=True)
+    signature = "static/images/signature.png"
+    has_signature = (ROOT / signature).is_file()
     html = template.get_template("index.html").render(
+        has_signature=has_signature,
         portal_url="", gateway_url=gateway, ipp_uri=ipp_uri, direct_ipp_enabled=direct_ipp_enabled,
     )
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as bundle:
         bundle.writestr("index.html", html)
+        if has_signature:
+            bundle.write(ROOT / signature, signature)
         bundle.write(ROOT / "static/css/apple_style.css", "static/css/apple_style.css")
         for name in ("qrcode.min.js", "i18n.js", "app.js", "documents.js", "document-worker.js", "poster.js", "ipp.js"):
             bundle.write(ROOT / "static/js" / name, "static/js/" + name)

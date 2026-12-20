@@ -49,9 +49,7 @@ The relay limits concurrent PDF submissions to two per process. Device status is
 
 When the configured printer offers IPP on port 631, the status endpoint also reads Get-Printer-Attributes at `/ipp/print`. A failed diagnostic leaves the print route available. The Status dialog shows device alerts, queue depth, job acceptance and black toner when reported. History shows the shared submission totals.
 
-Paper level display is disabled via `show_paper_levels` in the template because the campus printer reports zero even with paper loaded. Device-wide alerts remain visible.
-
-Paper bars approximate thirds of a positive input level relative to tray capacity. An explicit low or empty tray status can also set the meter. A question mark means the level is unknown, including a zero without a matching empty status. A device-wide paper warning cannot identify a particular empty drawer. Auto sizing may use different paper per page, so it has no single meter.
+The gateway skips input tray queries and filters empty, low and requested-paper notices because the campus printer reports zero even with paper loaded. The status dialog still shows paper jams and other device faults. An idle printer accepting jobs has a green indicator.
 
 ## Windows and macOS
 
