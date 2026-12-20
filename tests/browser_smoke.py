@@ -32,7 +32,7 @@ class BrowserSmoke(unittest.TestCase):
         ), patch("server.printer_status", return_value={"ip": "192.0.2.1", "ports": {"631": True}}), \
                 patch("server.read_device_status", return_value=dict(
                     model="Test printer", state="idle", accepting=True, toner=78, queued=0,
-                    paper={"A4": 3, "A3": 1}, alerts=["media-low"])), \
+                    alerts=["media-empty", "media-low", "media-needed"])), \
                 patch("server.dispatch_print_job") as printer, sync_playwright() as pw:
             printer.side_effect = [{"success": True}, {"success": False}]
             mount = "/print.example.edu"
@@ -60,7 +60,9 @@ class BrowserSmoke(unittest.TestCase):
             expect(page.locator("#deviceState")).to_have_text("空闲")
             expect(page.locator("#deviceToner")).to_have_text("78%")
             expect(page.locator("#deviceQueue")).to_have_text("0")
-            expect(page.locator("#deviceAlerts")).to_contain_text("余量不足")
+            expect(page.locator("#deviceAlerts")).to_be_hidden()
+            for dot in ("#printerStatusDot", "#deviceSummary .status-dot"):
+                expect(page.locator(dot)).to_have_css("background-color", "rgb(52, 199, 89)")
             page.keyboard.press("Escape")
             expect(page.locator("#statusDialog")).to_be_hidden()
             expect(page.locator("#serverRoute")).to_have_attribute("aria-pressed", "true")

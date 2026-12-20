@@ -23,7 +23,8 @@ class TestServerAPI(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn(b"InkYard", res.data)
         self.assertIn(b"easterEggModal", res.data)
-        self.assertIn(b"Marquant Vahram", res.data)
+        self.assertNotIn(b"Marquant Vahram", res.data)
+        self.assertIn("设计与开发</p>".encode(), res.data)
         self.assertIn(b"qrcode.min.js", res.data)
         self.assertIn(b"Double-Sided", res.data)
 

@@ -154,9 +154,6 @@ document.addEventListener("DOMContentLoaded", () => {
     idle: ["Idle", "空闲"], printing: ["Printing", "打印中"], stopped: ["Stopped", "已停止"]
   };
   const alerts = new Map([
-    ["media-empty", ["At least one tray is empty.", "至少一个纸盒已空。"]],
-    ["media-low", ["A tray is low on paper.", "有纸盒余量不足。"]],
-    ["media-needed", ["Load the requested paper.", "请添加任务所需纸张。"]],
     ["media-jam", ["Paper jam.", "打印机卡纸。"]],
     ["toner-low", ["Toner is low.", "碳粉不足。"]],
     ["toner-empty", ["Out of toner.", "碳粉已用完。"]],
@@ -202,8 +199,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function connection(label, state = "pending", data = {}) {
     const device = data.device;
-    const warnings = device?.alerts || [];
-    if (data.online && (warnings.length || device?.accepting === false || device?.state === "stopped")) {
+    // Older gateways can still send tray warnings.
+    const warnings = (device?.alerts || []).filter(key => !["media-empty", "media-low", "media-needed"].includes(key));
+    if (data.online && (device?.accepting === false || device?.state === "stopped" ||
+        (device?.state !== "idle" && warnings.length))) {
       state = "warning";
     }
     printerStatusDot.className = "status-dot " + state;
@@ -1211,7 +1210,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // =========================================================================
-  // 12. Easter Egg: Marquant Vahram Handwritten Signature Card
+  // 12. Easter Egg: Group Signature Card
   // =========================================================================
   const easterEggModal = document.getElementById("easterEggModal");
   const closeEasterEggBtn = document.getElementById("closeEasterEggBtn");

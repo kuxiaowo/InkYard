@@ -17,13 +17,12 @@ def drawer(level, code=0, size="A4"):
 
 
 class PrinterStatusTests(unittest.TestCase):
-    def test_three_bars(self):
-        for count, bars in ((1, 1), (183, 1), (184, 2), (367, 3), (550, 3),
-                            (-2, None), (0, None), (551, None)):
-            self.assertEqual(status._paper([drawer(count)]), {"A4": bars})
-        self.assertEqual(status._paper([drawer(0, 19), drawer(-2, 8, "A3")]), {"A4": 0, "A3": 1})
-        self.assertEqual(status._paper([drawer(0, 19), drawer(-2)]), {"A4": None})
-        self.assertEqual(status._paper([drawer(0, 19), drawer(400)]), {"A4": 3})
+    def test_ignore_paper_supply_but_keep_device_faults(self):
+        data = status._diagnostics({"printer-state-reasons": [
+            "none", "media-empty-report", "media-low-warning", "media-needed-error",
+            "media-jam-error", "toner-low-warning",
+        ]})
+        self.assertEqual(data["alerts"], ["media-jam", "toner-low"])
 
     @patch("core.printer_status.http.client.HTTPConnection")
     def test_campus_readings_and_cache(self, http):
@@ -48,8 +47,9 @@ class PrinterStatusTests(unittest.TestCase):
         http.assert_called_once_with("192.0.2.1", 631, timeout=2)
         request = http.return_value.request.call_args.args[2]
         self.assertEqual(request[2:4], b"\x00\x0b")
-        self.assertEqual(data["paper"], {"A4": None, "A3": None})
-        self.assertEqual(data["alerts"], ["media-empty"])
+        self.assertNotIn(b"printer-input-tray", request)
+        self.assertNotIn("paper", data)
+        self.assertEqual(data["alerts"], [])
         self.assertTrue(data["accepting"])
         self.assertEqual((data["state"], data["queued"], data["toner"]), ("idle", 0, 100))
 
