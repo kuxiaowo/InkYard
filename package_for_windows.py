@@ -72,8 +72,6 @@ def create_windows_package():
                             continue
                         full_path = Path(root) / file
                         rel_path = full_path.relative_to(BASE_DIR).as_posix()
-                        if rel_path == "static/images/signature.png":
-                            continue  # Private, deployment-specific artwork.
                         if rel_path.startswith("static/runtime/") and rel_path[len("static/runtime/"):] not in assets:
                             continue
                         arcname = f"InkYard/{rel_path}"
