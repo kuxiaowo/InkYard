@@ -14,7 +14,7 @@ The first preparation requires access to registry.npmjs.org. The installer verif
 | `INKYARD_STATIC_ORIGIN` | Optional trusted static front-end origin, including scheme and non-default port, e.g. `https://portal.example.edu`. Allows that site to query gateway status and submit print jobs. |
 | `INKYARD_PRINTER_IP` | Fixed printer IPv4 address configured by the administrator. Leave unset for local processing only. |
 | `INKYARD_PRINT_TOKENS` | Legacy variable for notice publishing only. POST /api/ads requires a matching bearer token. Leave empty to disable publishing. |
-| `INKYARD_PROTOCOL` | One of `auto`, `lpd`, `ipp`, `socket` or `cups`. Auto selects a reachable port before sending. |
+| `INKYARD_PROTOCOL` | One of `auto`, `lpd`, `ipp`, `socket` or `cups`. Auto chooses the first reachable protocol in order of IPP 2.0, LPD, then RAW before sending. Jobs are never retried over another protocol. IPP requests A3 or A4 via media-col with automatic tray selection. Device settings control release. |
 | `INKYARD_PORTAL_URL` | Optional public URL for the homepage, QR code, copied link, poster and /api/network_info. When opened via a different IPv4 host, the dialog and poster also show the current directory as a text fallback. Without a configured URL, sharing uses the current directory. Query parameters and fragments are excluded from shared links. |
 | `PORT` | Port for the built-in development server. Defaults to the first available port starting at 5000. |
 | `INKYARD_NO_BROWSER` | Set to `1` to prevent automatic browser launch on Windows. |

@@ -168,12 +168,27 @@ class RelayTests(unittest.TestCase):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_auto_protocol_preference(self):
+        for ports, expected in [({631, 515, 9100}, "ipp"), ({515, 9100}, "lpd"), ({9100}, "socket")]:
+            def connect(address):
+                if address[1] not in ports:
+                    raise OSError()
+            with patch.object(printer.socket, "socket") as sock:
+                sock.return_value.connect.side_effect = connect
+                self.assertEqual(printer.check_printer_connectivity()["recommended_protocol"], expected)
+
     def test_paper_selection_in_printer_protocols(self):
         args = (b"test", "user", "doc")
         self.assertNotIn(b"media", printer.build_ipp_print_request(*args))
         self.assertNotIn(b"SET PAPER", printer.build_pjl_payload(*args))
-        for size, media in (("A3", b"iso_a3_297x420mm"), ("A4", b"iso_a4_210x297mm")):
-            self.assertIn(media, printer.build_ipp_print_request(*args, paper=size))
+        for size, x, y in (("A3", 29700, 42000), ("A4", 21000, 29700)):
+            request = printer.build_ipp_print_request(*args, paper=size)
+            self.assertIn(b"ipp-attribute-fidelity\x00\x01\x01", request)
+            self.assertNotIn(b"media-source", request)
+            self.assertIn(b"\x34\x00\x09media-col\0\0\x4a\0\0\0\x0amedia-size\x34\0\0\0\0"
+                          b"\x4a\0\0\0\x0bx-dimension\x21\0\0\0\x04" + struct.pack(">i", x) +
+                          b"\x4a\0\0\0\x0by-dimension\x21\0\0\0\x04" + struct.pack(">i", y) +
+                          b"\x37\0\0\0\0" * 2, request)
             self.assertIn(b"SET PAPER = " + size.encode(), printer.build_pjl_payload(*args, paper=size))
         with self.assertRaises(ValueError):
             printer.build_pjl_payload(*args, paper="A4\r\n")

@@ -18,7 +18,8 @@ import urllib.request
 from urllib.parse import urlsplit
 
 
-IPP_MEDIA = {"A4": "iso_a4_210x297mm", "A3": "iso_a3_297x420mm"}
+# IPP media-size dimensions in hundredths of a millimetre.
+IPP_MEDIA = {"A4": (21000, 29700), "A3": (29700, 42000)}
 
 
 class PrintRejected(RuntimeError):
@@ -29,12 +30,12 @@ def check_printer_connectivity(ip: str = "192.0.2.1", timeout: float = 1.2) -> d
     """
     Test printer reachability across common printing ports (515, 631, 9100).
     """
-    ports = [515, 631, 9100]
+    routes = {631: "ipp", 515: "lpd", 9100: "socket"}
     results = {}
     is_online = False
     t_start = time.time()
     
-    for port in ports:
+    for port in routes:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(timeout)
         try:
@@ -53,7 +54,7 @@ def check_printer_connectivity(ip: str = "192.0.2.1", timeout: float = 1.2) -> d
         "ip": ip,
         "ports": results,
         "latency_ms": latency_ms,
-        "recommended_protocol": "lpd" if results.get("515") else ("ipp" if results.get("631") else "socket" if results["9100"] else None)
+        "recommended_protocol": next((name for port, name in routes.items() if results[str(port)]), None),
     }
 
 
@@ -332,6 +333,7 @@ def build_ipp_print_request(
     body += add_attr(0x42, "requesting-user-name", student_name)
     # job-name (0x42)
     body += add_attr(0x42, "job-name", job_name)
+    body += add_attr(0x22, "ipp-attribute-fidelity", b"\x01")
     # document-format (0x49)
     body += add_attr(0x49, "document-format", "application/pdf")
     
@@ -344,7 +346,16 @@ def build_ipp_print_request(
     body += b"\x02"  # job-attributes-tag
     body += add_attr(0x44, "sides", sides_val)
     if paper != "auto":
-        body += add_attr(0x44, "media", IPP_MEDIA[paper])
+        # Nested IPP collections use memberAttrName and unnamed values.
+        # Leave media-source unset so the printer chooses a matching tray.
+        width, height = IPP_MEDIA[paper]
+        body += add_attr(0x34, "media-col", b"")
+        body += add_attr(0x4A, "", "media-size")
+        body += add_attr(0x34, "", b"")
+        for key, dimension in (("x-dimension", width), ("y-dimension", height)):
+            body += add_attr(0x4A, "", key)
+            body += add_attr(0x21, "", dimension)
+        body += add_attr(0x37, "", b"") * 2
     body += add_attr(0x21, "copies", copies)
     handling = "separate-documents-collated-copies" if collate else "separate-documents-uncollated-copies"
     body += add_attr(0x44, "multiple-document-handling", handling)
