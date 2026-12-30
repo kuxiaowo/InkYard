@@ -99,6 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const connectModal = document.getElementById("connectModal");
   const closeConnectModalBtn = document.getElementById("closeConnectModalBtn");
   const copyUrlBtn = document.getElementById("copyUrlBtn");
+  const downloadPosterBtn = document.getElementById("downloadPosterBtn");
   const printPosterBtn = document.getElementById("printPosterBtn");
   const connectModalUrl = document.getElementById("connectModalUrl");
   const qrCanvasContainer = document.getElementById("qrCanvasContainer");
@@ -442,6 +443,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const selected = currentDoc && selectedPages.size > 0;
     const ready = canPrint && !checking && (!direct || !!ippUri.value.trim());
     printBtn.disabled = busy || !selected || !ready;
+    downloadPosterBtn.disabled = busy;
     printPosterBtn.disabled = busy || !ready || direct;
     if (!busy) {
       const size = paperSize.value === "A3" ? "A3" : "A4";
@@ -449,7 +451,8 @@ document.addEventListener("DOMContentLoaded", () => {
         bind(posterNote, `Prints 1 single-sided ${size} sheet via the server.`,
           `通过服务器直接打印 1 张 ${size} 单面海报。`);
       } else {
-        bind(posterNote, "Connect to the print server to print a poster.", "连接打印服务器后可打印海报。");
+        bind(posterNote, `Download the ${size} PDF or connect to the server to print.`,
+          `可下载 ${size} 海报，连接打印服务器后可直接打印。`);
       }
     }
     batchPrintBtn.disabled = busy || !ready || !uploadedDocs.length;
@@ -1045,11 +1048,7 @@ document.addEventListener("DOMContentLoaded", () => {
           progress(1, count);
           const {blob} = await engine.export(task, progress);
           if (local) {
-            const link = document.createElement("a");
-            link.href = URL.createObjectURL(blob);
-            link.download = title + "_inkyard.pdf";
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+            downloadPDF(blob, title + "_inkyard.pdf");
             return;
           }
           if (target) {
@@ -1111,13 +1110,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
   connectModalUrl.textContent = portalUrl;
-  document.getElementById("posterDomain").textContent = domain;
+  // Printed copies must work independently of the device that generated them.
+  const posterDomain = document.getElementById("posterDomain");
+  const posterCampus = document.getElementById("posterCampus");
+  const posterQR = document.getElementById("posterQR");
+  const renderPosterQR = () => renderQR(posterQR, "https://" + posterDomain.textContent);
 
-  function renderQR() {
-    if (qrCanvasContainer.childElementCount || !window.QRCode) return;
+  function renderQR(container, url) {
+    if (container.childElementCount || !window.QRCode) return;
     try {
-      new window.QRCode(qrCanvasContainer, {
-        text: portalUrl, width: 600, height: 600,
+      new window.QRCode(container, {
+        text: url, width: 600, height: 600,
         colorDark: "#000000", colorLight: "#ffffff",
         correctLevel: window.QRCode.CorrectLevel?.M ?? 0
       });
@@ -1127,9 +1130,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   openConnectBtn.addEventListener("click", () => {
     connectModal.classList.add("active");
-    renderQR();
+    renderQR(qrCanvasContainer, portalUrl);
   });
-  window.addEventListener("beforeprint", renderQR);
+  window.addEventListener("beforeprint", () => {
+    renderPosterQR();
+    // Fit the URL between the A4 margins, including any portal subdirectory.
+    const metrics = document.createElement("canvas").getContext("2d");
+    metrics.font = '800 52px "Segoe UI", sans-serif';
+    const size = Math.min(52, 52 * 495 / metrics.measureText(posterDomain.textContent).width);
+    posterDomain.style.setProperty("--domain-size", size + "pt");
+  });
 
   if (closeConnectModalBtn) closeConnectModalBtn.addEventListener("click", () => {
     connectModal.classList.remove("active");
@@ -1151,8 +1161,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  printPosterBtn.addEventListener("click", async () => {
-    if (busy || !canPrint || direct) return;
+  function downloadPDF(blob, filename) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+
+  printPosterBtn.addEventListener("click", () => handlePoster("print"));
+  downloadPosterBtn.addEventListener("click", () => handlePoster("download"));
+
+  async function handlePoster(action) {
+    if (busy || (action === "print" && printPosterBtn.disabled)) return;
     const title = "InkYard QR Poster";
     const paper = paperSize.value === "A3" ? "A3" : "A4";
     const options = {student_name: studentNameInput.value.trim() || "InkYard",
@@ -1162,9 +1183,13 @@ document.addEventListener("DOMContentLoaded", () => {
     bind(posterNote, "Preparing the poster…", "正在生成海报…");
     let submitting = false;
     try {
-      renderQR();
-      const {createPoster} = await import("./poster.js?v=20261216-pdf7");
-      const blob = await createPoster(qrCanvasContainer.querySelector("canvas"), domain, campus.textContent, paper);
+      renderPosterQR();
+      const {createPoster} = await import("./poster.js?v=20261230-poster2");
+      const blob = await createPoster(posterQR.querySelector("canvas"), posterDomain.textContent, posterCampus.textContent, paper);
+      if (action === "download") {
+        downloadPDF(blob, `InkYard-NetHub-${paper}.pdf`);
+        return;
+      }
       bind(posterNote, "Sending the poster…", "正在发送海报…");
       submitting = true;
       const detail = await sendPDF(blob, options, title, 1, 1);
@@ -1183,7 +1208,7 @@ document.addEventListener("DOMContentLoaded", () => {
       busy = false;
       refreshActions();
     }
-  });
+  }
 
   // =========================================================================
   // 11. Modal Closers & Toast

@@ -1,4 +1,4 @@
-// Loaded only for a poster print. Keep text and icons vector and reuse the on-screen QR.
+// Loaded only for poster printing or download. Keep text and icons vector and use the fixed poster QR.
 import {PDFDocument, StandardFonts, PageSizes, rgb} from "../runtime/pdf-lib-1.17.1/dist/pdf-lib.esm.min.js";
 
 export async function createPoster(canvas, domain, campus, paper) {
@@ -30,24 +30,32 @@ export async function createPoster(canvas, domain, campus, paper) {
   page.drawSvgPath(document.querySelector(".poster-masthead path").getAttribute("d"), logo);
   page.drawSvgPath("M6 9V2H18V9 M6 14H18V22H6Z", logo);
   text("InkYard", 120, 62, 22, bold);
-  text(read(".poster-masthead span"), 487, 61, 14, bold);
+  text("×", 177, 60, 18, regular, muted);
+  const mark = document.querySelector(".poster-masthead .partner-icon");
+  for (const path of mark.querySelectorAll("path")) {
+    page.drawSvgPath(path.getAttribute("d"), {
+      x: 193 * scale, y: y(40), scale: scale * 26 / 64, color: rgb(49/255, 87/255, 213/255)
+    });
+  }
+  text("NetHub", 265, 62, 22, bold);
+  text(read(".poster-caption"), 487, 61, 14, bold);
   line(48, 82, 547, 82, 1.4, ink);
+  text(domain, center, 158, 52, bold, blue, 499);
   const heading = read(".poster-heading h1 span") + " ";
-  const left = center - bold.widthOfTextAtSize(heading + "PDF", 41) / 2;
-  const split = left + bold.widthOfTextAtSize(heading, 41);
-  text(heading, (left + split) / 2, 169, 41, bold);
-  text("PDF", (split + 595 - left) / 2, 169, 41, bold, blue);
-  text(read(".poster-heading p"), center, 203, 15, regular, muted);
+  const left = center - bold.widthOfTextAtSize(heading + "PDF", 32) / 2;
+  const split = left + bold.widthOfTextAtSize(heading, 32);
+  text(heading, (left + split) / 2, 219, 32, bold);
+  text("PDF", (split + 595 - left) / 2, 219, 32, bold, blue);
+  text(read(".poster-heading p"), center, 250, 15, regular, muted);
   for (const dx of [-1, 1]) {
     for (const dy of [-1, 1]) {
-      const x = center + dx * 169, top = 413 + dy * 169;
+      const x = center + dx * 169, top = 461 + dy * 169;
       page.drawSvgPath(`M${-dx * 42} 0 H${-dx * 16} Q0 0 0 ${-dy * 16} V${-dy * 42}`,
         {x: x * scale, y: y(top), scale, borderColor: blue, borderWidth: 3 * scale});
     }
   }
-  page.drawImage(qr, {x: (center - 125) * scale, y: y(538), width: 250 * scale, height: 250 * scale});
-  text(domain, center, 633, 31, bold);
-  if (campus) text("Campus link   " + campus, center, 664, 14, regular, muted);
+  page.drawImage(qr, {x: (center - 125) * scale, y: y(586), width: 250 * scale, height: 250 * scale});
+  text("Campus link   " + campus, center, 664, 14, regular, muted);
   line(48, 700, 547, 700, .8, rgb(.66, .72, .8));
 
   document.querySelectorAll(".poster-steps > div").forEach((step, i) => {

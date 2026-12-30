@@ -110,8 +110,9 @@ class BrowserSmoke(unittest.TestCase):
             page.click("#openConnectBtn")
             expect(page.locator(".campus-label-screen")).to_have_text("校内直达")
             page.emulate_media(media="print")
-            expect(page.locator("#posterDomain")).to_have_text("print.example.edu")
-            expect(page.locator("#campusUrl")).to_be_visible()
+            expect(page.locator("#posterDomain")).to_have_text("inkyard.nethub.wiki")
+            expect(page.locator("#campusUrl")).to_be_hidden()
+            expect(page.locator("#posterCampus")).to_have_text("http://10.8.8.230/inkyard.nethub.wiki/")
             expect(page.locator("#copyUrlBtn")).to_be_hidden()
             poster = page.locator("#connectModal").inner_text()
             for label in ("Scan to print a PDF", "Campus link", "Join campus Wi-Fi", "Confirm and print"):
@@ -334,6 +335,20 @@ class BrowserSmoke(unittest.TestCase):
                     page.select_option("#paperSize", paper)
                 page.click("#openConnectBtn")
                 expect(page.locator("#printPosterBtn")).to_be_enabled()
+                with page.expect_download() as download:
+                    page.click("#downloadPosterBtn")
+                expect(page.locator("#posterQR")).to_have_attribute("title", "https://inkyard.nethub.wiki")
+                self.assertEqual(printer.call_count, i)
+                with pymupdf.open(download.value.path(), filetype="pdf") as poster:
+                    self.assertEqual(len(poster), 1)
+                    self.assertAlmostEqual(poster[0].rect.width, width, delta=1)
+                    self.assertIn("NetHub", poster[0].get_text())
+                    self.assertIn("http://10.8.8.230/inkyard.nethub.wiki/", poster[0].get_text())
+                    self.assertNotIn("print.example.edu", poster[0].get_text())
+                    domain = poster[0].search_for("inkyard.nethub.wiki")[0]
+                    heading = poster[0].search_for("Scan to print")[0]
+                    self.assertLess(domain.y1, heading.y0)
+                    self.assertGreater(domain.height, heading.height)
                 page.locator("#printPosterBtn").evaluate("btn => {btn.click(); btn.click()}")
                 expect(page.locator("#successModal")).to_be_visible(timeout=15000)
                 self.assertEqual(printer.call_count, i + 1)
@@ -344,8 +359,8 @@ class BrowserSmoke(unittest.TestCase):
                 with pymupdf.open(stream=job.args[0], filetype="pdf") as pdf:
                     self.assertEqual(len(pdf), 1)
                     self.assertAlmostEqual(pdf[0].rect.width, width, delta=1)
-                    self.assertIn("print.example.edu", pdf[0].get_text())
-                    self.assertIn("Campus link", pdf[0].get_text())
+                    self.assertIn("inkyard.nethub.wiki", pdf[0].get_text())
+                    self.assertIn("http://10.8.8.230/inkyard.nethub.wiki/", pdf[0].get_text())
                     self.assertEqual(len(pdf[0].get_images()), 1)
                 page.click("#closeModalBtn")
             self.assertFalse(page.evaluate("window.usedPrintDialog"))
