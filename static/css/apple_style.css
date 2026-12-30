@@ -176,6 +176,30 @@ body {
   fill: currentColor;
 }
 
+.collaboration {
+  display: inline-flex;
+  align-items: center;
+  gap: .36em;
+  white-space: nowrap;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+
+.partner-cross { margin: 0 .18em; opacity: .6; font-weight: 400; }
+.partner-icon { width: 1.32em; height: 1.32em; }
+.partner-footer {
+  display: flex;
+  justify-content: center;
+  padding: 20px 0 30px;
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+.partner-footer .brand-icon { width: 18px; height: 18px; }
+@media screen and (max-width: 1024px) {
+  .apple-nav { height: auto; flex-wrap: wrap; gap: 8px; padding: 10px 14px; }
+  .nav-right { flex-wrap: wrap; }
+}
+
 .nav-right {
   display: flex;
   align-items: center;
@@ -1246,8 +1270,10 @@ input:checked + .slider-round:before {
 }
 
 #connectModal #posterNote { margin: 0 0 12px; color: var(--text-secondary); }
-#printPosterBtn:disabled { opacity: .55; cursor: not-allowed; }
+.modal-actions-row button:disabled { opacity: .55; cursor: not-allowed; }
 
+#closeConnectModalBtn { margin-left: auto; }
+.modal-header-row { flex-wrap: wrap; }
 .modal-actions-row {
   display: flex;
   gap: 10px;
@@ -1255,6 +1281,9 @@ input:checked + .slider-round:before {
 
 .modal-actions-row button {
   flex: 1;
+  padding: 12px 6px;
+  font-size: 14px;
+  margin: 0;
 }
 
 @media screen {
@@ -1285,7 +1314,7 @@ input:checked + .slider-round:before {
   .portal-url { flex-basis: 215px; }
 }
 
-/* A single QR code serves the on-screen dialog and the paper poster. */
+@media screen { #posterQR { display: none; } }
 .poster-only { display: none; }
 
 @media print {
@@ -1297,7 +1326,8 @@ input:checked + .slider-round:before {
   }
   body > :not(#connectModal),
   #connectModal .connect-modal-box > :not(.poster-only, .qr-wrapper, .connect-url-box),
-  #connectModal .campus-label-screen,
+  #qrCanvasContainer,
+  #connectModal .direct-url:not(.poster-only),
   #connectModal .connect-url-label,
   #connectModal .connect-url-row { display: none !important; }
 
@@ -1326,7 +1356,6 @@ input:checked + .slider-round:before {
     break-inside: avoid;
   }
   .poster-only { display: block; }
-  .direct-url .poster-only { display: inline; }
   .poster-masthead {
     display: flex;
     align-items: center;
@@ -1337,19 +1366,13 @@ input:checked + .slider-round:before {
     letter-spacing: .12em;
     font-weight: 600;
   }
-  .poster-masthead strong {
-    display: flex;
-    align-items: center;
-    gap: 2.5mm;
-    font: 800 23pt/1.2 "Segoe UI", sans-serif;
-    letter-spacing: -.05em;
-  }
+  .poster-masthead .collaboration { font: 700 21pt/1.2 "Segoe UI", sans-serif; }
   .poster-masthead .brand-icon { width: 9mm; height: 9mm; }
   .poster-heading h1 {
-    font-size: 44pt;
-    line-height: 1.25;
+    font-size: 32pt;
+    line-height: 1.2;
     font-weight: 800;
-    margin: 14mm 0 3mm;
+    margin: 6mm 0 2mm;
   }
   .poster-heading b {
     color: var(--paper-blue);
@@ -1366,7 +1389,7 @@ input:checked + .slider-round:before {
     padding: 16mm;
     border: none;
     box-shadow: none;
-    margin: 12mm auto 7mm;
+    margin: 10mm auto 6mm;
   }
   .qr-wrapper::before {
     content: "";
@@ -1387,15 +1410,17 @@ input:checked + .slider-round:before {
     padding: 0;
     background: transparent;
     text-align: center;
-    margin-bottom: 11mm;
+    margin-bottom: 8mm;
   }
   #posterDomain {
-    font: 700 31pt/1.25 "Segoe UI", sans-serif;
+    margin-top: 9mm;
+    color: var(--paper-blue);
+    font: 800 var(--domain-size, 52pt)/1.15 "Segoe UI", sans-serif;
     letter-spacing: -.035em;
     overflow-wrap: anywhere;
   }
   .direct-url { font-size: 13pt; color: #425069; margin-top: 3mm; }
-  #campusUrl { margin-left: 1mm; font-size: 13pt; }
+  #posterCampus { margin-left: 1mm; }
   .poster-steps {
     display: flex;
     border-top: 1pt solid #a9b7cb;
@@ -2104,10 +2129,6 @@ input:checked + .slider-round:before {
 @media (max-width: 768px) {
   .apple-nav {
     position: static;
-    height: auto;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px 14px;
   }
   .nav-right { display: contents; }
   .nav-brand { flex: 1 1 auto; }

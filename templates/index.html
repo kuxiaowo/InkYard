@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="InkYard">
   <meta name="theme-color" content="#f5f5f7">
   <title data-en="InkYard — Print Portal">InkYard 校园打印</title>
-  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261217-status1-nup">
+  <link rel="stylesheet" href="./static/css/apple_style.css?v=20261230-poster2">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌱</text></svg>">
   <script>
     // Immediate theme preference initialization to avoid unstyled theme flash
@@ -34,11 +34,19 @@
         <rect x="6" y="14" width="12" height="8"></rect>
       </svg>
   {%- endmacro %}
+  {% macro collaboration() -%}
+    <span class="collaboration">
+      {{ brand_icon() }} InkYard
+      <span class="partner-cross">×</span>
+      {# NetHub Accounts /static/brand/nethub-mark.svg #}
+      <svg class="partner-icon" viewBox="0 0 64 64" fill="#3157d5" aria-hidden="true"><g transform="translate(-2 0)"><path d="M8 56V16a4 4 0 0 1 4-4h6.7c1.6 0 3.1.7 4.2 1.9L43 36.5c1.1 1.2 3 .5 3-1.1V22h10v34a4 4 0 0 1-4 4h-5.4a5.7 5.7 0 0 1-4.2-1.9L23 36.4c-1.1-1.3-3-.5-3 1.1V56a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4Z"/><path fill-rule="evenodd" d="M61 13a10 10 0 1 1-20 0 10 10 0 0 1 20 0Zm-5.2 0a4.8 4.8 0 1 0-9.6 0 4.8 4.8 0 0 0 9.6 0Z"/></g></svg>
+      NetHub
+    </span>
+  {%- endmacro %}
   <!-- Apple Top Navigation Bar -->
   <header class="apple-nav">
     <div class="nav-brand" id="brandLogo" role="button" tabindex="0" title="InkYard 校园打印（点击五次查看彩蛋）" data-en-title="InkYard — Campus Print Portal (Click 5x for Easter Egg)">
-      {{ brand_icon() }}
-      <span>InkYard</span>
+      {{ collaboration() }}
     </div>
     
     <div class="nav-right">
@@ -395,6 +403,9 @@
       </div>
     </div>
   </main>
+  <footer class="partner-footer">
+    {{ collaboration() }}
+  </footer>
 
   <!-- Connect Device / QR Code Modal -->
   <div class="modal-backdrop" id="connectModal">
@@ -404,6 +415,7 @@
           <span class="modal-title-screen" data-en="📱 Connect a device">📱 连接其他设备</span>
         </h2>
         <span class="modal-badge-lan" data-en="School Wi-Fi">校园网</span>
+        <button type="button" class="nav-btn" id="closeConnectModalBtn" data-en="Done">完成</button>
       </div>
       <p class="modal-body" data-en="Connect to school Wi-Fi and scan the QR code or open the link below.">
         连接校园网后，扫描二维码或打开下方链接。
@@ -411,22 +423,20 @@
 
       <header lang="en" class="poster-only poster-heading">
         <div class="poster-masthead">
-          <strong>
-            {{ brand_icon() }}
-            InkYard
-          </strong>
-          <span data-zh="校园自助打印">Campus printing</span>
+          {{ collaboration() }}
+          <span class="poster-caption" data-zh="校园自助打印">Campus printing</span>
         </div>
+        <div id="posterDomain" dir="ltr">inkyard.nethub.wiki</div>
         <h1><span data-zh="扫码打印">Scan to print a</span> <b>PDF</b></h1>
         <p data-zh="手机、电脑均可使用，无需安装驱动">Print from your phone or computer without installing a driver.</p>
       </header>
 
       <div class="qr-wrapper">
+        <div id="posterQR" class="qr-canvas-box"></div>
         <div id="qrCanvasContainer" class="qr-canvas-box"></div>
       </div>
 
       <div class="connect-url-box">
-        <div class="poster-only" id="posterDomain" dir="ltr"></div>
         <span class="connect-url-label" data-en="🌐 Portal URL">🌐 打印网址</span>
         <div class="connect-url-row">
           <span id="connectModalUrl" class="portal-url" dir="ltr"></span>
@@ -434,8 +444,10 @@
         </div>
         <div class="direct-url" hidden>
           <span class="campus-label-screen" data-en="Campus link">校内直达</span>
-          <span class="poster-only" lang="en">Campus link</span>
           <span id="campusUrl" dir="ltr"></span>
+        </div>
+        <div class="poster-only direct-url" lang="en">
+          Campus link <span id="posterCampus" dir="ltr">http://10.8.8.230/inkyard.nethub.wiki/</span>
         </div>
       </div>
 
@@ -461,10 +473,12 @@
 
       <p id="posterNote" class="route-note" role="status"></p>
       <div class="modal-actions-row">
-        <button type="button" class="btn-secondary-apple" id="printPosterBtn" disabled>
-          <span data-en="🖨️ Print QR poster">🖨️ 打印英文海报</span>
+        <button type="button" class="btn-primary-apple" id="printPosterBtn" disabled>
+          <span data-en="Print poster">打印海报</span>
         </button>
-        <button class="btn-primary-apple" id="closeConnectModalBtn" data-en="Done">完成</button>
+        <button type="button" class="btn-secondary-apple" id="downloadPosterBtn">
+          <span data-en="Download PDF">下载海报 PDF</span>
+        </button>
       </div>
     </div>
   </div>
@@ -569,6 +583,6 @@
   {% if direct_ipp_enabled %}
   <script src="./static/js/ipp.js?v=20261216-pdf7"></script>
   {% endif %}
-  <script src="./static/js/app.js?v=20261217-status3-nup"></script>
+  <script src="./static/js/app.js?v=20261230-poster2"></script>
 </body>
 </html>
